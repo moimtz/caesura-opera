@@ -1,5 +1,5 @@
 {
- "description": "Cases of shared/contracts/lrc.md. Each case: the section's phrases (times on the work timeline), its start, the languages and optional thresholds; 'lrc' is the expected file, one string per line (the file ends with a newline; an empty list is an empty file). Read by engine/tests/test_lrc.py and by the app's tests.",
+ "description": "Cases of shared/contracts/lrc.md. Each case: the section's phrases (times on the work timeline), its start, the languages and optional thresholds (group_ms, min_state_ms); 'lrc' is the expected file, one string per line (the file ends with a newline; an empty list is an empty file). Read by engine/tests/test_lrc.py and by the app's tests.",
  "cast": [
   {
    "id": "don_giovanni",
@@ -39,12 +39,12 @@
   }
  ],
  "defaults": {
-  "group_ms": 300,
-  "merge_ms": 50
+  "group_ms": 50,
+  "min_state_ms": 150
  },
  "cases": [
   {
-   "name": "solo, one language: name only in the first block; events within 300 ms snap together; no block during silence",
+   "name": "solo with breaths: silence is not a change of state, so the name is written only once",
    "section_start": 100.0,
    "languages": [
     "it"
@@ -78,7 +78,7 @@
    "lrc": [
     "[0:00.500]LEPORELLO:",
     "[0:00.500]Madamina, il catalogo è questo",
-    "[0:03.200]delle belle che amò il padron mio;",
+    "[0:03.500]delle belle che amò il padron mio;",
     "[0:06.400]un catalogo egli è che ho fatt'io;"
    ]
   },
@@ -118,7 +118,7 @@
    ]
   },
   {
-   "name": "duet: the example of lrc.md (a silent voice shows '-' in every language)",
+   "name": "duet: entries 37 ms apart are one change; when a voice stops, the state changes and only the active voice is written, with its name",
    "section_start": 0.0,
    "languages": [
     "it",
@@ -153,14 +153,52 @@
     "[1:56.663]¡Qué tumulto!",
     "[1:57.656]D. ANNA:",
     "[1:57.656]Non sperar, se non m'uccidi,",
-    "[1:57.656]No esperes, si no me matas,",
-    "[1:57.656]LEPORELLO:",
-    "[1:57.656]-",
-    "[1:57.656]-"
+    "[1:57.656]No esperes, si no me matas,"
    ]
   },
   {
-   "name": "trio entering one by one: a new voice group each time a voice outside the group enters; a group keeps its voices when one stops",
+   "name": "same voices, new phrase: no names, only the texts (all active voices)",
+   "section_start": 0.0,
+   "languages": [
+    "it"
+   ],
+   "phrases": [
+    {
+     "character": "donna_anna",
+     "start": 0.0,
+     "end": 3.0,
+     "text": {
+      "it": "Fuggi, crudele, fuggi!"
+     }
+    },
+    {
+     "character": "don_ottavio",
+     "start": 0.0,
+     "end": 6.0,
+     "text": {
+      "it": "Lascia, o cara,"
+     }
+    },
+    {
+     "character": "donna_anna",
+     "start": 3.0,
+     "end": 6.0,
+     "text": {
+      "it": "Tu sei morto!"
+     }
+    }
+   ],
+   "lrc": [
+    "[0:00.000]D. ANNA:",
+    "[0:00.000]Fuggi, crudele, fuggi!",
+    "[0:00.000]D. OTTAVIO:",
+    "[0:00.000]Lascia, o cara,",
+    "[0:03.000]Tu sei morto!",
+    "[0:03.000]Lascia, o cara,"
+   ]
+  },
+  {
+   "name": "trio entering and leaving one by one: every change of the set of voices rewrites the names",
    "section_start": 0.0,
    "languages": [
     "it"
@@ -204,16 +242,10 @@
     "[0:02.000]Ah, soccorso! son tradito.",
     "[0:02.000]LEPORELLO:",
     "[0:02.000]Qual misfatto! qual eccesso!",
-    "[0:04.000]DON GIOVANNI:",
-    "[0:04.000]-",
     "[0:04.000]IL COMMENDATORE:",
     "[0:04.000]Ah, soccorso! son tradito.",
     "[0:04.000]LEPORELLO:",
     "[0:04.000]Qual misfatto! qual eccesso!",
-    "[0:05.000]DON GIOVANNI:",
-    "[0:05.000]-",
-    "[0:05.000]IL COMMENDATORE:",
-    "[0:05.000]-",
     "[0:05.000]LEPORELLO:",
     "[0:05.000]Qual misfatto! qual eccesso!"
    ]
@@ -254,11 +286,11 @@
     "[0:00.000]ZERLINA:",
     "[0:00.000]Batti, batti, o bel Masetto,",
     "[0:02.000]la tua povera Zerlina;",
-    "[0:04.000]starò qui come agnellina"
+    "[0:04.100]starò qui come agnellina"
    ]
   },
   {
-   "name": "group threshold: 250 ms apart is one block, 310 ms apart is two",
+   "name": "rule 4: events 40 ms apart are one change, at the time of the first",
    "section_start": 0.0,
    "languages": [
     "it"
@@ -274,18 +306,10 @@
     },
     {
      "character": "zerlina",
-     "start": 0.25,
+     "start": 0.04,
      "end": 2.0,
      "text": {
       "it": "Via, via, Masetto!"
-     }
-    },
-    {
-     "character": "zerlina",
-     "start": 2.31,
-     "end": 3.0,
-     "text": {
-      "it": "Non temer:"
      }
     }
    ],
@@ -293,15 +317,71 @@
     "[0:00.000]MASETTO:",
     "[0:00.000]Ho capito, signor sì!",
     "[0:00.000]ZERLINA:",
-    "[0:00.000]Via, via, Masetto!",
-    "[0:02.310]MASETTO:",
-    "[0:02.310]-",
-    "[0:02.310]ZERLINA:",
-    "[0:02.310]Non temer:"
+    "[0:00.000]Via, via, Masetto!"
    ]
   },
   {
-   "name": "chorus and a missing translation ('-')",
+   "name": "rules 4 and 5: 60 ms apart are two changes, but the first lasts 60 ms (<= 150) and is omitted",
+   "section_start": 0.0,
+   "languages": [
+    "it"
+   ],
+   "phrases": [
+    {
+     "character": "masetto",
+     "start": 0.0,
+     "end": 2.0,
+     "text": {
+      "it": "Ho capito, signor sì!"
+     }
+    },
+    {
+     "character": "zerlina",
+     "start": 0.06,
+     "end": 2.0,
+     "text": {
+      "it": "Via, via, Masetto!"
+     }
+    }
+   ],
+   "lrc": [
+    "[0:00.060]MASETTO:",
+    "[0:00.060]Ho capito, signor sì!",
+    "[0:00.060]ZERLINA:",
+    "[0:00.060]Via, via, Masetto!"
+   ]
+  },
+  {
+   "name": "rule 5: a 100 ms interjection is omitted; the state after it equals the one before, so no new block",
+   "section_start": 0.0,
+   "languages": [
+    "it"
+   ],
+   "phrases": [
+    {
+     "character": "donna_anna",
+     "start": 0.0,
+     "end": 4.0,
+     "text": {
+      "it": "Ah, del padre in periglio"
+     }
+    },
+    {
+     "character": "don_ottavio",
+     "start": 2.0,
+     "end": 2.1,
+     "text": {
+      "it": "Ah!"
+     }
+    }
+   ],
+   "lrc": [
+    "[0:00.000]D. ANNA:",
+    "[0:00.000]Ah, del padre in periglio"
+   ]
+  },
+  {
+   "name": "another voice after a silence: new state, names rewritten; a missing translation is '-'",
    "section_start": 0.0,
    "languages": [
     "it",
@@ -371,39 +451,6 @@
     "[0:00.000]D. OTTAVIO:",
     "[0:00.000]Dalla sua pace",
     "[1:00.000]la mia dipende;"
-   ]
-  },
-  {
-   "name": "merge: with group_ms below merge_ms, states closer than merge_ms become one",
-   "section_start": 0.0,
-   "languages": [
-    "it"
-   ],
-   "group_ms": 10,
-   "merge_ms": 50,
-   "phrases": [
-    {
-     "character": "donna_anna",
-     "start": 0.0,
-     "end": 2.0,
-     "text": {
-      "it": "Fuggi, crudele, fuggi!"
-     }
-    },
-    {
-     "character": "don_ottavio",
-     "start": 0.03,
-     "end": 2.0,
-     "text": {
-      "it": "Lascia, o cara,"
-     }
-    }
-   ],
-   "lrc": [
-    "[0:00.000]D. ANNA:",
-    "[0:00.000]Fuggi, crudele, fuggi!",
-    "[0:00.000]D. OTTAVIO:",
-    "[0:00.000]Lascia, o cara,"
    ]
   },
   {

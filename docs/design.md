@@ -56,8 +56,9 @@ translator (always marked `ai`). The export picks one or more languages and thei
 
 ## LRC
 
-A new block starts every time the text of any voice changes, with a full snapshot of the current group of voices
-(a silent voice shows `-`, one line per language) so the display does not jump. The exact rules and their test
+A block is written only when the set of active voices changes (names and texts of every active voice) or when the
+text of a voice that stays active changes (texts only). Events within 50 ms are one change, states of 150 ms or
+less are omitted, and silence is not a change. The exact rules and their test
 cases are in `shared/contracts/lrc.md` and `lrc_cases.json`.
 
 ## Parts

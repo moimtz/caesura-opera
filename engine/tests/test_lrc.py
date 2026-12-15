@@ -20,7 +20,7 @@ def test_lrc_case(case):
         case["languages"],
         case["section_start"],
         case.get("group_ms", DATA["defaults"]["group_ms"]),
-        case.get("merge_ms", DATA["defaults"]["merge_ms"]),
+        case.get("min_state_ms", DATA["defaults"]["min_state_ms"]),
     )
     assert out == ("\n".join(case["lrc"]) + "\n" if case["lrc"] else "")
 
