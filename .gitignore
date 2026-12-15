@@ -8,6 +8,8 @@ TODO.md
 
 # --- Audio and test data: commercial recordings never go to git ---
 /data/
+/sources/
+/tests/
 *.mp3
 *.flac
 *.wav
