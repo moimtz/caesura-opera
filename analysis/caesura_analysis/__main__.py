@@ -6,6 +6,7 @@
     train [references...]          audio cuts: train on the references and keep the model (user data)
     adaptive [references...]       audio cuts as if the user had confirmed the first 30 % of each opera
     cuts <reference>               audio cuts proposed for a reference's audio (JSON on stdout)
+    structure <score.pdf> [--reference <ref.json>]   the structure read from a full score (and how it matches)
 """
 
 from __future__ import annotations
@@ -27,6 +28,9 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("crossval", "train", "adaptive"):
         p = sub.add_parser(name)
         p.add_argument("references", type=Path, nargs="*", help="default: every file in data/reference")
+    st = sub.add_parser("structure")
+    st.add_argument("pdf", type=Path)
+    st.add_argument("--reference", type=Path)
     cu = sub.add_parser("cuts")
     cu.add_argument("reference", type=Path)
     args = parser.parse_args(argv)
@@ -58,6 +62,16 @@ def main(argv: list[str] | None = None) -> int:
         from caesura_analysis.tasks.audio_cuts import run as audio_cuts
 
         print(json.dumps(audio_cuts({"files": reference.load(args.reference)["files"]}), indent=1))
+    elif args.command == "structure":
+        from caesura_analysis.score import structure
+        from caesura_analysis.evaluation.structure import compare
+
+        s = structure.run(str(args.pdf))
+        if args.reference:
+            r = compare(s, reference.load(args.reference))
+            print(json.dumps({k: v for k, v in r.items()}, ensure_ascii=False, indent=1))
+        else:
+            print(json.dumps(s, ensure_ascii=False, indent=1))
     elif args.command == "evaluate":
         r = reference.load(args.reference)
         data = json.loads(args.cuts.read_text(encoding="utf-8"))

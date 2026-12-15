@@ -57,11 +57,28 @@ Cancels a queued job, or asks a running one to stop at its next checkpoint. **20
 
 ### `score_structure`
 
-The work's structure from the full score's table of contents and number headings.
+The work's structure read from the full score's front matter, as a musician would: the title page (title and
+composer as printed), the cast list, and the table of contents. Music pages (with staves) are skipped. OCR:
+Tesseract (`ita+deu`), cached per page.
 
 | Payload | Result |
 |---|---|
-| `{"score": Score, "language": "it"}` | `{"acts": [{"index": 1, "numbers": [{"label": Value, "heading": Value, "score_pages": [12, 40], "sections": [{"kind": Value, "incipit": Value, "tempo_marking": Value, "characters": Value, "score_ref": ScoreRef}]}]}], "cast": [{"name": "Donna Anna", "lrc_label": "D. ANNA", "staff_labels": ["Donna Anna"]}]}` |
+| `{"score": Score}` | see below |
+
+```json
+{"work": {"title": "Don Giovanni", "composer": "Wolfgango MOZART"},
+ "cast": [{"name": "Donna Anna", "lrc_label": "D. ANNA", "printed": "D. Anna"}],
+ "toc_pages": [21, 22],
+ "acts": [{"index": 1, "numbers": [{"label": "IV", "heading": "Aria di Lep.", "sections": [
+   {"kind": "aria", "incipit": "Madamina, il catalogo è questo", "tempo_marking": null,
+    "characters": ["Leporello"], "translation": "Meine Gnäd'ge, darin hab' ich verzeichnet",
+    "printed_page": 62, "pdf_page": 82, "confidence": 0.95}]}]}]}
+```
+
+- Recitatives are kept in the number they follow, as the table of contents prints them; a number read twice in a
+  row gets the next letter (10b, 8c), since OCR misses the small letters.
+- `pdf_page` is the printed page plus the offset found from the first music page (to be checked on the pages).
+- The appendix (Anhang, Appendice) is left out.
 
 ### `score_text`
 

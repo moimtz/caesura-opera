@@ -9,7 +9,9 @@ translation. It runs as its own process, with its own `.venv`, and is called by 
 analysis/
 ├── caesura_analysis/
 │   ├── audio.py         ffprobe and chunked decoding through ffmpeg (no window)
-│   ├── evaluation/      references (operas cut by hand) and metrics of the cuts
+│   ├── evaluation/      references (operas cut by hand), metrics of the cuts, structure vs reference
+│   ├── score/           reading a scanned full score: pages (staves), OCR (Tesseract), table of contents, cast,
+│   │                    title → score_structure
 │   ├── service/         HTTP + one job at a time + CPU/GPU choice
 │   └── tasks/           the task registry; one sub-package per task:
 │                        score_structure, score_text, omr, chroma_align, lyrics_align, boundary_snap, translate
@@ -29,6 +31,16 @@ cd analysis
 uv venv --python 3.12 --seed .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m pytest -q
+```
+
+## Reading a score
+
+Tesseract OCR is needed (with the Italian and German languages); it is found on the PATH, in `CAESURA_TESSERACT`
+or in `C:\\Program Files\\Tesseract-OCR`.
+
+```powershell
+.\.venv\Scripts\python.exe -m caesura_analysis structure ..\tests\don_giovanni.pdf
+.\.venv\Scripts\python.exe -m caesura_analysis structure ..\tests\don_giovanni.pdf --reference ..\data\reference\don_giovanni.json
 ```
 
 ## Measuring against operas cut by hand
