@@ -1,4 +1,9 @@
-# caesura-opera analysis service. Needs a Python that PyTorch supports (3.12 or 3.13):
-#     py -3.12 -m venv .venv && source .venv/Scripts/activate && pip install -r requirements.txt
+# caesura-opera analysis service. It needs a Python that PyTorch supports (3.12); without installing a second
+# Python, uv makes a private one for this environment only (see analysis/README.md):
+#     uv venv --python 3.12 --seed .venv
+#     .venv\Scripts\python.exe -m pip install -r requirements.txt
 # Each task adds its own packages in the phase that brings it (see docs/TODO.md).
+numpy>=2.0
 pytest>=8
+mutagen>=1.47
+scikit-learn>=1.5
