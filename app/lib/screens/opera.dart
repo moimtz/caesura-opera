@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,7 +6,6 @@ import 'package:provider/provider.dart';
 import '../core/app_state.dart';
 import '../core/engine.dart';
 import '../core/i18n.dart';
-import '../core/pick.dart';
 import '../core/opera_controller.dart';
 import '../core/player.dart';
 import '../core/project.dart';
@@ -18,7 +15,7 @@ import '../widgets/division_tree.dart';
 import '../widgets/export_dialog.dart';
 import '../widgets/new_project_dialog.dart';
 import '../widgets/section_panel.dart';
-import '../widgets/work_panel.dart';
+import '../widgets/tags_panel.dart';
 
 /// What the opera screen talks to. main.dart uses the defaults (the real engine, started when needed, and the
 /// real player); the tests provide fakes with a `Provider<OperaServices>`.
@@ -27,10 +24,10 @@ class OperaServices {
   final EngineApi? engine;
   final TimelinePlayer Function()? player;
   final bool startEngine;
-  final String? openOnStart; // a project folder to open at once
+  final String? openOnStart; // a project file (.csra) to open at once
 }
 
-/// Opera screen: three panes 20 / 40 / 40 (tree of divisions / audio and lyrics / section and work), resizable.
+/// Opera screen: three resizable panes (tree of divisions / audio and the selected section / tags and score).
 class OperaScreen extends StatefulWidget {
   const OperaScreen({super.key});
 
@@ -51,11 +48,27 @@ class _OperaScreenState extends State<OperaScreen> {
   void initState() {
     super.initState();
     c.addListener(_changed);
+    HardwareKeyboard.instance.addHandler(_onKey);
     if (_services.startEngine) _startEngine();
     if (_services.openOnStart != null) c.open(_services.openOnStart!);
   }
 
-  void _changed() => setState(() {});
+  void _changed() {
+    if (c.engineLost && !_starting) _recover();
+    setState(() {});
+  }
+
+  /// The engine stopped answering (closed, crashed): start it again and reopen the project where it was.
+  Future<void> _recover() async {
+    c.engineLost = false;
+    final path = c.path, selected = c.selectedId, position = c.position;
+    await _startEngine();
+    if (_engineProblem == null && path != null) {
+      await c.open(path);
+      if (selected != null && c.project?.byId(selected) != null) c.select(selected, seek: false);
+      await c.seekTo(position);
+    }
+  }
 
   Future<void> _startEngine() async {
     setState(() => (_starting = true, _engineProblem = null));
@@ -65,6 +78,7 @@ class _OperaScreenState extends State<OperaScreen> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
     c.removeListener(_changed);
     c.dispose();
     _focus.dispose();
@@ -73,14 +87,15 @@ class _OperaScreenState extends State<OperaScreen> {
 
   // ------------------------------------------------------------------ actions
   Future<void> _new() async {
-    final body = await showNewProjectDialog(context);
+    final body = await showNewProjectDialog(context, c.engine);
     if (body != null) await c.create(body);
     _focus.requestFocus();
   }
 
   Future<void> _open() async {
-    final d = await pickFolder(title: tr('Choose the project folder (.caesura)'));
-    if (d != null) await c.open(d);
+    final f = await FilePicker.pickFile(
+        dialogTitle: tr('Open project'), type: FileType.custom, allowedExtensions: ['csra']);
+    if (f?.path != null) await c.open(f!.path!);
     _focus.requestFocus();
   }
 
@@ -110,15 +125,46 @@ class _OperaScreenState extends State<OperaScreen> {
     return ctx != null && (ctx.widget is EditableText || ctx.findAncestorWidgetOfExactType<EditableText>() != null);
   }
 
+  /// The keys of the screen work wherever the focus is (a button, the tree...), except while typing in a box
+  /// and while a dialog or another screen is on top.
+  bool _onKey(KeyEvent e) {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return false;
+    return _key(_focus, e) == KeyEventResult.handled;
+  }
+
   KeyEventResult _key(FocusNode node, KeyEvent e) {
     if ((e is! KeyDownEvent && e is! KeyRepeatEvent) || !c.isOpen || _editingText()) return KeyEventResult.ignored;
     final k = e.logicalKey;
+    final ctrl = HardwareKeyboard.instance.isControlPressed;
+    if (ctrl) {
+      if (k == LogicalKeyboardKey.keyF) {
+        c.fitAll();
+      } else if (k == LogicalKeyboardKey.keyE) {
+        c.zoomToSection();
+      } else if (k == LogicalKeyboardKey.digit1 || k == LogicalKeyboardKey.numpad1) {
+        c.zoom(1.5);
+      } else if (k == LogicalKeyboardKey.digit3 || k == LogicalKeyboardKey.numpad3) {
+        c.zoom(1 / 1.5);
+      } else {
+        return KeyEventResult.ignored;
+      }
+      return KeyEventResult.handled;
+    }
     if (k == LogicalKeyboardKey.space && e is KeyDownEvent) {
       c.togglePlay();
     } else if (k == LogicalKeyboardKey.arrowLeft) {
       c.seekTo(c.position - 5);
+      c.ensureVisible(c.position);
     } else if (k == LogicalKeyboardKey.arrowRight) {
       c.seekTo(c.position + 5);
+      c.ensureVisible(c.position);
+    } else if (k == LogicalKeyboardKey.home) {
+      c.ensureVisible(0);
+      c.seekTo(0);
+    } else if (k == LogicalKeyboardKey.end) {
+      final end = c.project!.duration;
+      c.ensureVisible(end);
+      c.seekTo(end);
     } else if (k == LogicalKeyboardKey.bracketLeft) {
       c.jumpCut(-1);
     } else if (k == LogicalKeyboardKey.bracketRight) {
@@ -138,7 +184,6 @@ class _OperaScreenState extends State<OperaScreen> {
     return Focus(
       focusNode: _focus,
       autofocus: true,
-      onKeyEvent: _key,
       child: Scaffold(
         appBar: AppBar(
           title: Text(p == null ? tr('Opera') : (p.title.isEmpty ? tr('Untitled project') : p.title)),
@@ -259,22 +304,16 @@ class _OperaScreenState extends State<OperaScreen> {
         pane(1, Column(children: [
           PaneHeader(icon: Icons.graphic_eq, title: tr('Audio')),
           Expanded(
-            flex: 3,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            child: ListView(
+              key: const ValueKey('center-pane'),
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 12),
+              children: [
                 _WorkHeader(controller: c),
                 const SizedBox(height: 8),
-                Expanded(child: AudioNavigator(controller: c)),
-              ]),
-            ),
-          ),
-          PaneHeader(icon: Icons.lyrics_outlined, title: tr('Lyrics')),
-          Expanded(
-            flex: 1,
-            child: Center(
-              child: Text(tr('The lyrics come after the sectioner.'),
-                  style: TextStyle(fontSize: kFsSmall, color: cs.onSurfaceVariant)),
+                AudioNavigator(controller: c),
+                const Divider(height: 20),
+                SectionFields(controller: c),
+              ],
             ),
           ),
         ])),
@@ -287,10 +326,23 @@ class _OperaScreenState extends State<OperaScreen> {
               decoration: BoxDecoration(color: cs.surfaceContainer, border: Border(bottom: BorderSide(color: cs.outlineVariant))),
               child: TabBar(
                 labelStyle: const TextStyle(fontSize: kFsSmall, fontWeight: FontWeight.w600),
-                tabs: [Tab(text: tr('Section')), Tab(text: tr('Work'))],
+                tabs: [Tab(text: tr('Tags')), Tab(text: tr('Score'))],
               ),
             ),
-            Expanded(child: TabBarView(children: [SectionPanel(controller: c), WorkPanel(controller: c)])),
+            Expanded(
+              child: TabBarView(children: [
+                TagsPanel(controller: c),
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                        tr('Here the full score will show the page being played, following the audio, once the score is analysed.'),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: kFsSmall, color: cs.onSurfaceVariant)),
+                  ),
+                ),
+              ]),
+            ),
           ]),
         )),
       ]);
@@ -307,15 +359,15 @@ class _WorkHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = controller.project!;
     final cs = Theme.of(context).colorScheme;
-    final coverPath = (p.json['inputs']['cover'] as Map?)?['path'] as String?;
     final album = (v(p.tags['album']) as String?) ?? '';
     return Row(children: [
       ClipRRect(
         borderRadius: BorderRadius.circular(kRadius),
         child: SizedBox.square(
           dimension: 56,
-          child: coverPath != null && File(coverPath).existsSync()
-              ? Image.file(File(coverPath), fit: BoxFit.cover)
+          child: controller.coverUrl != null
+              ? Image.network(controller.coverUrl!, fit: BoxFit.cover, gaplessPlayback: true,
+                  errorBuilder: (_, _, _) => ColoredBox(color: cs.surfaceContainerHigh))
               : ColoredBox(color: cs.surfaceContainerHigh, child: Icon(Icons.album, color: cs.onSurfaceVariant)),
         ),
       ),

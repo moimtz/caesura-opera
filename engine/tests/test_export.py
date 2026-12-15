@@ -1,6 +1,5 @@
 """Phase 3: project on disk, Audacity labels and export, with synthetic audio made by ffmpeg."""
 
-import json
 import shutil
 import subprocess
 
@@ -12,7 +11,7 @@ from caesura_engine.audio import pieces, probe, tool
 from caesura_engine.cli import main
 from caesura_engine.export import ExportError, make_plan, run
 from caesura_engine.project import (
-    InvalidProject, RevisionConflict, acts_from_labels, create, load, read_labels, save, value,
+    InvalidProject, RevisionConflict, acts_from_labels, cover_file, create, load, read_labels, save, value,
 )
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")
@@ -45,7 +44,7 @@ def media(tmp_path_factory):
 
 @pytest.fixture
 def project_dir(media, tmp_path):
-    folder = tmp_path / "Don Giovanni.caesura"
+    folder = tmp_path / "Don Giovanni.csra"
     p = create(folder, [media / "act1.wav", media / "act2.wav"], cover=media / "cover.jpg",
                title="Don Giovanni", composer="MOZART, Wolfgang Amadeus")
     p["acts"] = acts_from_labels(read_labels(media / "labels.txt"), 10.0)
@@ -66,7 +65,8 @@ def test_create_reads_durations_and_hashes(project_dir):
     assert [round(f["duration"], 2) for f in p["inputs"]["audio"]] == [6.0, 4.0]
     assert p["inputs"]["audio"][1]["offset"] == pytest.approx(6.0, abs=0.01)
     assert len(p["inputs"]["audio"][0]["sha256"]) == 64
-    assert (project_dir / "cache").is_dir()
+    assert project_dir.is_file()  # one file, no folder
+    assert p["inputs"]["cover"]["embedded"] is True
 
 
 def test_labels_make_acts_numbers_and_sections(project_dir):
@@ -108,7 +108,7 @@ def test_export_mp3(project_dir, tmp_path):
     lib = tmp_path / "lib"
     p = load(project_dir)
     plan = make_plan(p, lib)
-    assert len(run(p, plan)) == 4
+    assert len(run(p, plan, cover_image=cover_file(project_dir))) == 4
     root = lib / "MOZART, Wolfgang Amadeus" / "Operas" / "Don Giovanni"
     recit = root / "Atto I" / "I. Leporello, ove sei - Recitativo.mp3"
     assert probe(recit).duration == pytest.approx(2.5, abs=0.1)  # 1.5 s of act1.wav + 1.0 s of act2.wav
@@ -155,7 +155,7 @@ def test_lrc_next_to_the_file(project_dir, tmp_path):
 
 
 def test_cli_end_to_end(media, tmp_path, capsys):
-    folder = tmp_path / "DG.caesura"
+    folder = tmp_path / "DG.csra"
     assert main(["new", str(folder), str(media / "act1.wav"), str(media / "act2.wav"),
                  "--title", "Don Giovanni", "--composer", "MOZART, Wolfgang Amadeus"]) == 0
     assert main(["labels", str(folder), str(media / "labels.txt")]) == 0
@@ -165,4 +165,4 @@ def test_cli_end_to_end(media, tmp_path, capsys):
     assert main(["export", str(folder), str(tmp_path / "lib")]) == 0
     assert "4 files written" in capsys.readouterr().out
     assert main(["export", str(folder), str(tmp_path / "lib")]) == 2  # files exist: the user must choose
-    assert json.loads((folder / "project.json").read_text(encoding="utf-8"))["revision"] == 2
+    assert load(folder)["revision"] == 2

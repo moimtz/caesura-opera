@@ -231,6 +231,27 @@ def set_cast(project: dict[str, Any], cast: list[dict[str, Any]]) -> None:
     project["cast"] = out
 
 
+def set_singers(project: dict[str, Any], section: str, names: list[str]) -> None:
+    """The singers of a section by name ("Leporello", "Rigoletto, Gilda"); a new name joins the cast."""
+    import re
+
+    ids = []
+    for name in (n.strip() for n in names):
+        if not name:
+            continue
+        found = next((c for c in project["cast"] if c["name"].lower() == name.lower()), None)
+        if found is None:
+            base = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "character"
+            cid, k = base, 2
+            while any(c["id"] == cid for c in project["cast"]):
+                cid, k = f"{base}_{k}", k + 1
+            found = {"id": cid, "name": name, "lrc_label": name.upper()}
+            project["cast"].append(found)
+        ids.append(found["id"])
+    flat = flatten(project)
+    flat[_find(flat, section)].section["characters"] = _manual(ids)
+
+
 def apply(project: dict[str, Any], op: dict[str, Any]) -> dict[str, Any]:
     """Applies one operation ({'op': name, ...}) to a copy of the project and returns it."""
     p = copy.deepcopy(project)
@@ -253,6 +274,8 @@ def apply(project: dict[str, Any], op: dict[str, Any]) -> dict[str, Any]:
         set_work(p, op["fields"])
     elif name == "set_cast":
         set_cast(p, op["cast"])
+    elif name == "set_singers":
+        set_singers(p, op["section"], op["names"])
     else:
         raise EditError(f"unknown operation {name!r}")
     return p

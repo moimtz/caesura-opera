@@ -15,6 +15,15 @@ class ToolMissing(RuntimeError):
     pass
 
 
+# Windows: ffmpeg and ffprobe run without opening a console window (the engine itself has none under pythonw).
+_NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+
+
+def run_tool(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
+    """subprocess.run for ffmpeg/ffprobe, never showing a window."""
+    return subprocess.run(cmd, **_NO_WINDOW, **kwargs)
+
+
 def tool(name: str) -> str:
     """Path of ffmpeg or ffprobe: the folder in CAESURA_FFMPEG_DIR, else the PATH."""
     folder = os.environ.get("CAESURA_FFMPEG_DIR")
@@ -44,7 +53,7 @@ class Probe:
 
 def probe(path: Path) -> Probe:
     """Duration and container tags (lower-case keys) of an audio file."""
-    out = subprocess.run(
+    out = run_tool(
         [tool("ffprobe"), "-v", "error", "-show_entries", "format=duration:format_tags", "-of", "json", str(path)],
         capture_output=True, text=True, encoding="utf-8", check=True,
     )

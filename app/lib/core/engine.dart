@@ -20,7 +20,7 @@ abstract class EngineApi {
   String get baseUrl;
   Future<Map<String, dynamic>> health();
   Future<(String, Map<String, dynamic>)> createProject(Map<String, dynamic> body);
-  Future<(String, Map<String, dynamic>)> openProject(String folder);
+  Future<(String, Map<String, dynamic>)> openProject(String path);
   Future<Map<String, dynamic>> edit(String id, int revision, Map<String, dynamic> op);
   Future<Map<String, dynamic>> importLabels(String id, String path);
   Future<List<Map<String, dynamic>>> naming(String id);
@@ -31,6 +31,17 @@ abstract class EngineApi {
   Future<String> startExport(String id, String destination, Map<String, dynamic> options, Map<String, String> decisions);
   Future<Map<String, dynamic>> job(String jobId);
   Future<void> cancelJob(String jobId);
+
+  /// Tags, cover and duration of audio files, before a project exists: {values, suggestions, cover, duration}.
+  Future<Map<String, dynamic>> inspect(List<String> audio, String? library);
+  Future<Map<String, dynamic>> setCover(String id, String? path);
+  Future<void> shutdown();
+
+  /// Completions of what is typed: kind = people | orchestras | works | tempos | genres.
+  Future<List<String>> complete(String kind, String text, String? library);
+
+  /// URL of the project's cover (changes with the revision, so a new cover is not taken from the image cache).
+  String coverUrl(String id, int revision) => '$baseUrl/projects/$id/cover?rev=$revision';
 
   /// URL of an image tile of the audio (spectrogram or waveform).
   String tileUrl(String id, String layer, int zoom, int index) => '$baseUrl/projects/$id/audio/tiles/$layer/$zoom/$index.png';
@@ -77,8 +88,8 @@ class HttpEngine extends EngineApi {
   }
 
   @override
-  Future<(String, Map<String, dynamic>)> openProject(String folder) async {
-    final d = _map(await _send('POST', '/projects/open', {'folder': folder}));
+  Future<(String, Map<String, dynamic>)> openProject(String path) async {
+    final d = _map(await _send('POST', '/projects/open', {'path': path}));
     return (d['id'] as String, _map(d['project']));
   }
 
@@ -123,13 +134,46 @@ class HttpEngine extends EngineApi {
 
   @override
   Future<void> cancelJob(String jobId) async => _send('DELETE', '/jobs/$jobId');
+
+  @override
+  Future<Map<String, dynamic>> inspect(List<String> audio, String? library) async => _map(await _send(
+      'POST', '/inspect', {'audio': audio, if (library != null && library.isNotEmpty) 'library': library},
+      const Duration(minutes: 2)));
+
+  @override
+  Future<Map<String, dynamic>> setCover(String id, String? path) async =>
+      _map(await _send('POST', '/projects/$id/cover', {'path': path}));
+
+  @override
+  Future<List<String>> complete(String kind, String text, String? library) async {
+    final q = Uri(queryParameters: {'kind': kind, 'q': text, if (library != null && library.isNotEmpty) 'library': library}).query;
+    final d = _map(await _send('GET', '/complete?$q', null, const Duration(minutes: 2)));
+    return [for (final m in d['matches'] as List) '$m'];
+  }
+
+  @override
+  Future<void> shutdown() async {
+    try {
+      await _send('POST', '/shutdown', null, const Duration(seconds: 2));
+    } on EngineError {
+      // already gone
+    }
+  }
 }
 
-/// Starts the engine when it is not running: `<engine>/.venv/Scripts/python.exe -m caesura_engine serve`, with this
-/// app as its parent (the engine stops by itself when the app closes).
+/// Starts the engine when it is not running: `<engine>/.venv/Scripts/pythonw.exe -m caesura_engine serve` (no
+/// console window), with this app as its parent and its output in `<engine>/logs/engine.log`. The app stops it
+/// when it closes ([shutdownIfStarted]); if the app ends abruptly, the engine notices and stops by itself.
 class EngineLauncher {
   EngineLauncher(this.api);
   final EngineApi api;
+
+  /// Whether this app run started the engine (then it also stops it).
+  static bool startedByApp = false;
+
+  static Future<void> shutdownIfStarted(EngineApi api) async {
+    if (startedByApp) await api.shutdown();
+  }
 
   /// The engine folder: the one given in Settings, else found next to the app (searching up from the current
   /// folder and from the app's own folder, for `engine/caesura_engine`).
@@ -162,10 +206,12 @@ class EngineLauncher {
     if (await isRunning()) return null;
     final folder = findEngineFolder(configuredFolder);
     if (folder == null) return 'engine_not_found';
-    final python = Platform.isWindows ? '$folder\\.venv\\Scripts\\python.exe' : '$folder/.venv/bin/python';
+    final sep = Platform.pathSeparator;
+    final python = Platform.isWindows ? '$folder\\.venv\\Scripts\\pythonw.exe' : '$folder/.venv/bin/python';
     if (!File(python).existsSync()) return 'engine_venv_missing';
-    await Process.start(python, ['-m', 'caesura_engine', 'serve', '--parent', '$pid'],
+    await Process.start(python, ['-m', 'caesura_engine', 'serve', '--parent', '$pid', '--log', '$folder${sep}logs${sep}engine.log'],
         workingDirectory: folder, mode: ProcessStartMode.detached);
+    startedByApp = true;
     for (var i = 0; i < 60; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 250));
       if (await isRunning()) return null;

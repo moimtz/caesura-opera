@@ -4,6 +4,7 @@ import 'package:caesura_opera/core/app_state.dart';
 import 'package:caesura_opera/core/i18n.dart';
 import 'package:caesura_opera/screens/opera.dart';
 import 'package:caesura_opera/core/theme.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,11 +13,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes.dart';
 
-Future<FakeEngine> pumpOpera(WidgetTester tester, {String lang = 'en', Brightness b = Brightness.light}) async {
+Future<FakeEngine> pumpOpera(WidgetTester tester,
+    {String lang = 'en', Brightness b = Brightness.light, String exportFolder = ''}) async {
   tester.view.physicalSize = const Size(1366, 768);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  SharedPreferences.setMockInitialValues({'ui_lang': lang});
+  SharedPreferences.setMockInitialValues({'ui_lang': lang, 'export_folder': exportFolder});
   final state = AppState();
   await state.init();
   final engine = FakeEngine();
@@ -24,7 +26,7 @@ Future<FakeEngine> pumpOpera(WidgetTester tester, {String lang = 'en', Brightnes
     providers: [
       ChangeNotifierProvider.value(value: state),
       Provider<OperaServices?>.value(
-          value: OperaServices(engine: engine, player: FakePlayer.new, startEngine: false, openOnStart: 'D:/Work/DG.caesura')),
+          value: OperaServices(engine: engine, player: FakePlayer.new, startEngine: false, openOnStart: 'D:/Work/Don Giovanni.csra')),
     ],
     child: MaterialApp(theme: buildTheme(b), home: const OperaScreen()),
   ));
@@ -72,11 +74,91 @@ void main() {
     expect(engine.ops.where((o) => o['op'] == 'split'), isEmpty);
   });
 
-  testWidgets('the Work tab shows the tags and the suggested album', (tester) async {
-    await pumpOpera(tester);
-    await tester.tap(find.text('Work').last);
+  testWidgets('Tags tab: the suggested album shows in the empty box and Tab takes it', (tester) async {
+    final engine = await pumpOpera(tester);
+    await tester.tap(find.text('Tags'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Suggested: Don Giovanni - MOZART'), findsOneWidget);
-    expect(find.text('KARAJAN, Herbert von'), findsOneWidget);
+    const album = 'Don Giovanni - MOZART, Wolfgang Amadeus (Berliner Philharmoniker)';
+    expect(find.text(album), findsOneWidget); // as the grey hint of the empty Album box
+    final box = find.descendant(of: find.byKey(const ValueKey('tag-album')), matching: find.byType(TextField));
+    await tester.ensureVisible(box);
+    await tester.tap(box);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(engine.ops.last, {'op': 'set_work', 'fields': {'album': album}});
+  });
+
+  testWidgets('the view starts fitted to the whole work; M does not move it; Ctrl+wheel zooms, wheel scrolls', (tester) async {
+    await pumpOpera(tester);
+    final state = tester.state(find.byType(OperaScreen)) as dynamic;
+    final c = state.c;
+    final total = c.project.duration as double;
+    expect(c.viewSpan, closeTo(total, 0.01));
+    expect(c.viewStart, 0);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+    await tester.pumpAndSettle();
+    expect(c.viewSpan, closeTo(total, 0.01)); // cutting never zooms
+
+    final view = tester.getCenter(find.byKey(const ValueKey('main-view')));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendEventToBinding(PointerScrollEvent(position: view, scrollDelta: const Offset(0, -100)));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    final zoomed = c.viewSpan as double;
+    expect(zoomed, lessThan(total));
+
+    final before = c.viewStart as double;
+    await tester.sendEventToBinding(PointerScrollEvent(position: view, scrollDelta: const Offset(0, 100)));
+    await tester.pumpAndSettle();
+    expect(c.viewStart, greaterThan(before));
+    expect(c.viewSpan, zoomed); // scrolling keeps the zoom
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(c.viewSpan, closeTo(total, 0.01));
+  });
+
+  testWidgets('the start and end chips are under the spectrogram, with only the time', (tester) async {
+    await pumpOpera(tester);
+    final view = tester.getRect(find.byKey(const ValueKey('main-view')));
+    for (final edge in ['start', 'end']) {
+      final chip = find.byKey(ValueKey('chip-$edge'));
+      expect(chip, findsOneWidget);
+      final text = find.descendant(of: chip, matching: find.byType(Text));
+      expect(tester.widget<Text>(text).data, matches(RegExp(r'^[◂ ]*\d+:\d{2}(:\d{2})?[.\d]*[ ▸]*$')));
+      expect(tester.getRect(text).top, greaterThan(view.bottom));
+    }
+  });
+
+  testWidgets('space plays and pauses, also after clicking a button', (tester) async {
+    await pumpOpera(tester);
+    final state = tester.state(find.byType(OperaScreen)) as dynamic;
+    await tester.tap(find.byKey(const ValueKey('cut-here')));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(state.c.playing, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(state.c.playing, isFalse);
+  });
+
+  testWidgets('the export preview is a folder tree under the destination', (tester) async {
+    await pumpOpera(tester, exportFolder: 'D:/Library');
+    await tester.tap(find.byKey(const ValueKey('export')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Preview'));
+    await tester.pumpAndSettle();
+    Finder inDialog(Finder f) => find.descendant(of: find.byType(AlertDialog), matching: f);
+    for (final folder in ['MOZART, Wolfgang Amadeus', 'Operas', 'Don Giovanni', 'Atto I']) {
+      expect(inDialog(find.text(folder)), findsOneWidget); // each folder once
+    }
+    expect(inDialog(find.text('Overture.mp3')), findsOneWidget);
+    expect(inDialog(find.text('cover.jpg')), findsOneWidget);
+    expect(inDialog(find.textContaining('D:/Library/MOZART')), findsNothing); // no full paths
   });
 }

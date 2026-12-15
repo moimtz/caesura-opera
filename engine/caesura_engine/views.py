@@ -6,19 +6,18 @@ from __future__ import annotations
 import hashlib
 import json
 import struct
-import subprocess
 import zlib
 from pathlib import Path
 
 import numpy as np
 
-from caesura_engine.audio import pieces, tool, total_duration
+from caesura_engine.audio import pieces, run_tool, tool, total_duration
 
 TILE_WIDTH = 512
 SPECTRO_ROWS = 168  # 7 octaves x 24 rows (quarter tones), C1 .. C8
 C1 = 32.7032
 WAVE_HEIGHT = 128
-ZOOMS = (2, 8, 30, 120)  # seconds per tile
+ZOOMS = (2, 8, 30, 120, 600, 2400)  # seconds per tile (the last ones show a whole act or work)
 OVERVIEW_HOP = 0.5
 LAYERS = ("spectrogram", "waveform")
 
@@ -31,7 +30,7 @@ def decode(audio: list[dict], start: float, end: float, rate: int) -> np.ndarray
     """Mono float32 samples of [start, end) of the work timeline (zeros past the end)."""
     chunks = []
     for p in pieces(audio, max(0.0, start), end):
-        out = subprocess.run(
+        out = run_tool(
             [tool("ffmpeg"), "-v", "error", "-ss", f"{p.start:.6f}", "-t", f"{p.end - p.start:.6f}", "-i", p.path,
              "-ac", "1", "-ar", str(rate), "-f", "f32le", "-"],
             capture_output=True, check=True,
@@ -115,14 +114,14 @@ def tile(audio: list[dict], cache: Path, layer: str, zoom: int, index: int) -> b
         return path.read_bytes()
     start = index * zoom
     if layer == "spectrogram":
-        rate, n_fft = 22050, 8192
+        rate, n_fft = (22050, 8192) if zoom <= 120 else (11025, 4096)  # far zooms: less detail, much less work
         pad = n_fft / 2 / rate
         samples = decode(audio, start - pad, start + zoom + pad, rate) if start >= pad else np.concatenate(
             [np.zeros(int(round((pad - start) * rate)), np.float32), decode(audio, 0.0, start + zoom + pad, rate)])
         levels = spectrogram(samples, rate, TILE_WIDTH, n_fft)
         rgb = LUT[levels]
     else:
-        rate = 8000
+        rate = 8000 if zoom <= 120 else 1000
         samples = decode(audio, start, start + zoom, rate)
         cols = samples.reshape(TILE_WIDTH, -1) if len(samples) % TILE_WIDTH == 0 else \
             np.resize(samples, (TILE_WIDTH, max(1, len(samples) // TILE_WIDTH)))

@@ -76,6 +76,58 @@ class _ExportDialogState extends State<_ExportDialog> {
     super.dispose();
   }
 
+  /// The files to write as a folder tree under the destination (shown above), each folder once.
+  List<Widget> _tree(BuildContext context, List<Map<String, dynamic>> files, String Function(String) actionLabel) {
+    final cs = Theme.of(context).colorScheme;
+    String rel(String path) {
+      final p = path.replaceAll('\\', '/');
+      final d = destination.replaceAll('\\', '/').replaceAll(RegExp(r'/+$'), '');
+      return p.toLowerCase().startsWith('${d.toLowerCase()}/') ? p.substring(d.length + 1) : p;
+    }
+
+    final entries = [
+      for (final f in files) (rel(f['path'] as String).split('/'), f),
+      if (plan?['cover'] != null) (rel(plan!['cover'] as String).split('/'), <String, dynamic>{'cover': true}),
+    ];
+    final rows = <Widget>[];
+    var open = <String>[]; // folders already shown, from the top
+    Widget row(int depth, IconData icon, Widget label, {Widget? trailing}) => Padding(
+          padding: EdgeInsets.only(left: depth * 18.0, top: 2, bottom: 2),
+          child: Row(children: [
+            Icon(icon, size: 15, color: cs.onSurfaceVariant),
+            const SizedBox(width: 6),
+            Expanded(child: label),
+            ?trailing,
+          ]),
+        );
+    for (final (parts, f) in entries) {
+      final folders = parts.sublist(0, parts.length - 1);
+      var same = 0;
+      while (same < open.length && same < folders.length && open[same] == folders[same]) {
+        same++;
+      }
+      for (var i = same; i < folders.length; i++) {
+        rows.add(row(i, Icons.folder_outlined,
+            Text(folders[i], style: const TextStyle(fontSize: kFsSmall, fontWeight: FontWeight.w600))));
+      }
+      open = folders;
+      final name = parts.last;
+      if (f['cover'] == true) {
+        rows.add(row(folders.length, Icons.image_outlined, Text(name, style: const TextStyle(fontSize: kFsSmall))));
+        continue;
+      }
+      final exists = f['exists'] == true;
+      rows.add(row(
+        folders.length,
+        Icons.audio_file_outlined,
+        Text(name, style: const TextStyle(fontSize: kFsSmall)),
+        trailing: Text('${f['track']}  ·  ${actionLabel(f['action'] as String)}',
+            style: TextStyle(fontSize: kFsTiny, color: exists ? cs.tertiary : cs.primary)),
+      ));
+    }
+    return rows;
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -149,16 +201,7 @@ class _ExportDialogState extends State<_ExportDialog> {
             Expanded(
               child: ListView(children: [
                 for (final w in (plan!['warnings'] as List)) Text('! ${tr('$w')}', style: TextStyle(color: cs.tertiary)),
-                for (final f in files)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      SizedBox(width: 30, child: Text('${f['track']}', style: const TextStyle(fontSize: kFsSmall))),
-                      SizedBox(width: 80, child: Text(actionLabel(f['action'] as String),
-                          style: TextStyle(fontSize: kFsSmall, color: f['exists'] == true ? cs.tertiary : cs.primary))),
-                      Expanded(child: Text('${f['path']}', style: const TextStyle(fontSize: kFsSmall))),
-                    ]),
-                  ),
+                ..._tree(context, files, actionLabel),
               ]),
             ),
           if (jobId != null) ...[

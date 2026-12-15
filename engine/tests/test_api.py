@@ -23,13 +23,14 @@ def wavs(tmp_path_factory):
 
 
 @pytest.fixture
-def client():
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("CAESURA_CACHE_DIR", str(tmp_path / "cache"))
     return TestClient(create_app())
 
 
 @pytest.fixture
 def opened(client, wavs, tmp_path):
-    r = client.post("/projects", json={"folder": str(tmp_path / "W.caesura"), "audio": [str(wavs / "a.wav"), str(wavs / "b.wav")],
+    r = client.post("/projects", json={"path": str(tmp_path / "W.csra"), "audio": [str(wavs / "a.wav"), str(wavs / "b.wav")],
                                        "title": "Don Giovanni", "composer": "MOZART, Wolfgang Amadeus"})
     assert r.status_code == 201
     return r.json()["id"], tmp_path
@@ -54,9 +55,9 @@ def test_open_and_unknown(client, opened):
     pid, tmp = opened
     other = TestClient(create_app())  # a new engine process: the project must be opened again
     assert other.get(f"/projects/{pid}").status_code == 404
-    r = other.post("/projects/open", json={"folder": str(tmp / "W.caesura")})
+    r = other.post("/projects/open", json={"path": str(tmp / "W.csra")})
     assert r.status_code == 200 and r.json()["id"] == pid
-    assert other.post("/projects/open", json={"folder": str(tmp)}).status_code == 404
+    assert other.post("/projects/open", json={"path": str(tmp / "missing.csra")}).status_code == 404
 
 
 def test_manual_cutting(client, opened):
@@ -104,7 +105,7 @@ def test_overview_and_tiles(client, opened):
     for layer in ("spectrogram", "waveform"):
         r = client.get(f"/projects/{pid}/audio/tiles/{layer}/8/0.png")
         assert r.status_code == 200 and r.content[:8] == b"\x89PNG\r\n\x1a\n"
-    assert list((tmp / "W.caesura" / "cache" / "tiles").rglob("*.png"))  # cached
+    assert list((tmp / "cache" / "tiles").rglob("*.png"))  # cached in the user's cache, not in the project
     assert client.get(f"/projects/{pid}/audio/tiles/spectrogram/7/0.png").status_code == 400
 
 
@@ -172,3 +173,96 @@ def test_parent_watch_helper():
 
     assert _alive(os.getpid())
     assert not _alive(4_000_000)  # no such process
+
+
+@pytest.fixture(scope="module")
+def tagged(tmp_path_factory):
+    """An MP3 with library-style tags and an embedded cover."""
+    from mutagen.id3 import APIC, ID3, TALB, TCOM, TPE1
+
+    d = tmp_path_factory.mktemp("tagged")
+    mp3 = d / "01.mp3"
+    subprocess.run([tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "sine=duration=3", str(mp3)], check=True)
+    jpg = d / "c.jpg"
+    subprocess.run([tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=8x8", "-frames:v", "1", str(jpg)], check=True)
+    tags = ID3()
+    tags.add(TALB(encoding=3, text="Don Giovanni - MOZART, Wolfgang Amadeus (Berliner Philharmoniker)"))
+    tags.add(TCOM(encoding=3, text="Wolfgang Amadeus Mozart"))
+    tags.add(TPE1(encoding=3, text="Herbert von Karajan"))
+    tags.add(APIC(encoding=3, mime="image/jpeg", type=3, desc="Cover", data=jpg.read_bytes()))
+    tags.save(mp3)
+    return mp3
+
+
+def test_inspect_reads_tags_cover_and_suggests_library_forms(client, tagged, tmp_path):
+    (tmp_path / "MOZART, Wolfgang Amadeus").mkdir()
+    r = client.post("/inspect", json={"audio": [str(tagged)], "library": str(tmp_path)}).json()
+    assert r["values"] == {"title": "Don Giovanni", "composer": "Wolfgang Amadeus Mozart", "artist": "Herbert von Karajan",
+                           "orchestra": "Berliner Philharmoniker",
+                           "album": "Don Giovanni - MOZART, Wolfgang Amadeus (Berliner Philharmoniker)"}
+    assert r["suggestions"] == {"composer": "MOZART, Wolfgang Amadeus", "artist": "KARAJAN, Herbert von"}
+    assert r["duration"] == pytest.approx(3.0, abs=0.1)
+    assert r["cover"] and open(r["cover"], "rb").read()[:2] == b"\xff\xd8"  # a JPEG
+
+
+def test_create_copies_the_cover_and_keeps_artist(client, tagged, tmp_path):
+    cover = client.post("/inspect", json={"audio": [str(tagged)]}).json()["cover"]
+    path = tmp_path / "DG.csra"
+    r = client.post("/projects", json={"path": str(path), "audio": [str(tagged)], "cover": cover,
+                                       "artist": "KARAJAN, Herbert von", "orchestra": "Berliner Philharmoniker"})
+    p = r.json()["project"]
+    assert p["inputs"]["cover"] == {"path": "cover.jpg", "sha256": p["inputs"]["cover"]["sha256"], "embedded": True}
+    pid = r.json()["id"]
+    got = client.get(f"/projects/{pid}/cover")
+    assert got.status_code == 200 and got.content[:2] == b"\xff\xd8"
+    assert p["tags"]["artist"]["value"] == "KARAJAN, Herbert von"
+
+
+def test_singers_by_name_join_the_cast(client, opened):
+    pid, _ = opened
+    edit(client, pid, op="start_manual")
+    p = edit(client, pid, op="set_singers", section="s1", names=["Rigoletto", " Gilda ", ""]).json()
+    assert [c["id"] for c in p["cast"]] == ["rigoletto", "gilda"]
+    assert p["acts"][0]["numbers"][0]["sections"][0]["characters"]["value"] == ["rigoletto", "gilda"]
+    p = edit(client, pid, op="set_singers", section="s1", names=["rigoletto"]).json()
+    assert len(p["cast"]) == 2  # the same character, not a new one
+
+
+def test_far_zoom_tile(client, opened):
+    pid, _ = opened
+    r = client.get(f"/projects/{pid}/audio/tiles/spectrogram/600/0.png")
+    assert r.status_code == 200 and r.content[:4] == b"\x89PNG"
+
+
+def test_change_and_remove_cover(client, opened, tagged):
+    pid, tmp = opened
+    cover = client.post("/inspect", json={"audio": [str(tagged)]}).json()["cover"]
+    p = client.post(f"/projects/{pid}/cover", json={"path": cover}).json()
+    assert p["inputs"]["cover"]["embedded"] and client.get(f"/projects/{pid}/cover").status_code == 200
+    p = client.post(f"/projects/{pid}/cover", json={"path": None}).json()
+    assert "cover" not in p["inputs"]
+    assert client.get(f"/projects/{pid}/cover").status_code == 404
+
+
+def test_complete_from_the_library_and_fixed_lists(client, tmp_path):
+    lib = tmp_path / "lib"
+    (lib / "MOZART, Wolfgang Amadeus" / "Operas" / "Don Giovanni").mkdir(parents=True)
+    (lib / "KARAJAN, Herbert von").mkdir()
+    def matches(kind, q):
+        return client.get("/complete", params={"kind": kind, "q": q, "library": str(lib)}).json()["matches"]
+    assert matches("people", "kara") == ["KARAJAN, Herbert von"]
+    assert matches("people", "herb") == ["KARAJAN, Herbert von"]  # a word inside the name
+    assert matches("people", "Claudio Abbado") == ["ABBADO, Claudio"]  # not in the library: its library form
+    assert matches("works", "don") == ["Don Giovanni"]
+    assert matches("tempos", "allegro a")[0] == "Allegro assai"
+    assert matches("genres", "cl") == ["Classical"]
+    assert client.get("/complete", params={"kind": "fruit", "q": "a"}).status_code == 400
+
+
+def test_tools_never_open_a_window():
+    import os
+
+    from caesura_engine.audio import _NO_WINDOW
+
+    if os.name == "nt":
+        assert _NO_WINDOW == {"creationflags": subprocess.CREATE_NO_WINDOW}

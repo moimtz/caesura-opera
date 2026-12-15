@@ -12,11 +12,26 @@ relayed to the analysis service (`analysis_tasks.md`); the app never calls that 
 - Times are seconds (float) on the work timeline, as in `project.schema.json`.
 - Errors: `{"error": "<code>", "message": "<English text>"}` with 400 (bad request), 404 (unknown id),
   409 (revision conflict) or 503 (the analysis service is not available). The app translates `<code>`.
-- A project is opened (or created) once per engine run; the answer gives its `<id>` (12 hex characters, from the
-  folder's path), used in every other route. After the engine restarts, the app opens it again.
+- A project is one file, `<name>.csra` (a ZIP with `project.json` and the cover). It is opened (or created) once
+  per engine run; the answer gives its `<id>` (12 hex characters, from the file's path), used in every other route.
+- Pictures of the audio (overview, tiles) are cached in the user's cache folder (`%LOCALAPPDATA%\\caesura-opera\\cache`),
+  keyed by the audio's hashes, not in the project. After the engine restarts, the app opens it again.
 
-The engine is started by the app when it is not running: `python -m caesura_engine serve --parent <app pid>`;
-with `--parent` it stops by itself when the app closes.
+The engine is started by the app when it is not running, without a console window:
+`pythonw.exe -m caesura_engine serve --parent <app pid> --log <engine>/logs/engine.log`. The app calls
+`POST /shutdown` when it closes; with `--parent` the engine also stops by itself if the app ends abruptly. If the
+engine stops answering during use, the app starts it again and reopens the project.
+
+### `POST /shutdown`
+
+**200** `{"stopping": true}`; the engine exits a moment later.
+
+### `POST /inspect`
+
+What audio files already say, before a project exists (the New project dialog): `{"audio": [paths], "library":
+"<library root>"}` → `{"values": {title, composer, artist, orchestra, album}, "suggestions": {composer, artist}
+(their library form, when different), "duration": seconds, "files": n, "cover": "<path of the cover>" | null}`.
+The cover is the picture inside the first file, else a `cover.jpg` / `folder.jpg` next to it.
 
 ## Health
 
@@ -34,17 +49,19 @@ Creates a project from its inputs; the engine hashes the files, reads the audio 
 tags, and writes `project.json` with the starting values (`source: default` or `tags`).
 
 ```json
-{"folder": "D:/Work/Don Giovanni.caesura", "genre": "opera", "language": "it",
+{"path": "D:/Work/Don Giovanni.csra", "genre": "opera", "language": "it",
  "audio": ["D:/Rips/DG-1.flac", "D:/Rips/DG-2.flac"], "score": "D:/Scores/DG full score.pdf",
  "libretto": null, "translations": [], "cover": "D:/Rips/cover.jpg"}
 ```
+
+The body may also carry `artist` and `orchestra`; the cover is stored inside the project file.
 
 **201** `{"id": "<id>", "project": {...}}` (the project as in `project.schema.json`).
 
 ### `POST /projects/open`
 
-`{"folder": "D:/Work/Don Giovanni.caesura"}` → **200** `{"id": "<id>", "project": {...}}`; **404** when the folder
-has no `project.json`.
+`{"path": "D:/Work/Don Giovanni.csra"}` → **200** `{"id": "<id>", "project": {...}}`; **404** when the file does not
+exist.
 
 ### `GET /projects/<id>`
 
@@ -72,9 +89,21 @@ it); **409** when the revision is old.
 | `new_act` | `section` | This section and the next ones of its act start the next act |
 | `set_section` | `section`, `fields` | `kind`, `incipit`, `tempo_marking`, `title`, `characters` |
 | `set_work` | `fields` | `title`, `composer`; tags `album`, `artist`, `orchestra`, `genre` (empty = back to the suggestion); `naming`, `export` options |
+| `set_singers` | `section`, `names` | The singers by name; a new name joins the cast |
 | `set_cast` | `cast` | The whole cast in order: `[{name, possessive?, lrc_label?}]` (ids are made from the names) |
 
 Sections are never shorter than half a second.
+
+### `POST /projects/<id>/cover`
+
+`{"path": "<image>"}` stores the image inside the project file as its cover; `{"path": null}` removes it.
+**200** the project. `GET /projects/<id>/cover` answers the image (404 without a cover).
+
+### `GET /complete?kind=<kind>&q=<text>&library=<library root>`
+
+Completions of what the user types: `{"matches": [...]}`, best first. `kind`: `people`, `orchestras`, `works`
+(what the library already spells: person folders and tags, the orchestra in album tags, work folders), `tempos`,
+`genres`. For `people`, a name that is not in the library gets its `SURNAME, Name` form.
 
 ### `POST /projects/<id>/labels`
 
@@ -101,7 +130,8 @@ seconds, 0–1).
 One image tile of a view of the audio, cached by the audio's hash.
 
 - `layer`: `spectrogram` (log-frequency, C1–C8) or `waveform`.
-- `zoom`: seconds per tile (`2`, `8`, `30`, `120`); `index`: tile number from the start of the work.
+- `zoom`: seconds per tile (`2`, `8`, `30`, `120`, `600`, `2400`; the last ones show a whole act or work); `index`:
+  tile number from the start of the work.
 - Each tile is 512 px wide; the spectrogram is 168 rows (C1–C8, a quarter tone each), the waveform 128.
 - Planned: `chroma` and `voice` (spectrogram of the separated voice, after `lyrics_align`).
 

@@ -81,3 +81,48 @@ def scan_library(root: Path, read_tags: bool = True) -> list[str]:
                     if _AUTHORITY.match(value):
                         names.add(value)
     return sorted(names)
+
+
+_ORCHESTRA = re.compile(r"\(([^()]+)\)\s*$")
+
+
+def scan_index(root: Path, read_tags: bool = True) -> dict[str, list[str]]:
+    """What the library already spells: people (SURNAME, Name), orchestras (the '(...)' at the end of album
+    tags) and work titles (the folders under '<person>/<category>/'). Used to complete what the user types."""
+    people = set(scan_library(root, read_tags=False))
+    orchestras: set[str] = set()
+    works: set[str] = set()
+    for person in root.iterdir():
+        if person.is_dir() and _AUTHORITY.match(person.name):
+            for category in (c for c in person.iterdir() if c.is_dir()):
+                works.update(w.name for w in category.iterdir() if w.is_dir())
+    if read_tags:
+        import mutagen
+
+        for path in root.rglob("*"):
+            if path.suffix.lower() not in {".mp3", ".flac"}:
+                continue
+            try:
+                audio = mutagen.File(path, easy=True)
+            except Exception:  # a damaged file must not stop the scan
+                continue
+            if not audio:
+                continue
+            for key in ("composer", "artist"):
+                people.update(v for v in audio.get(key, []) if _AUTHORITY.match(v))
+            for album in audio.get("album", []):
+                m = _ORCHESTRA.search(album)
+                if m:
+                    orchestras.add(m.group(1).strip())
+    return {"people": sorted(people), "orchestras": sorted(orchestras), "works": sorted(works)}
+
+
+def complete(text: str, candidates: list[str], limit: int = 8) -> list[str]:
+    """Candidates that complete `text`: those starting with it first, then those with a word starting with it
+    (accents and case ignored): 'kara' -> 'KARAJAN, Herbert von', 'herb' -> the same."""
+    q = fold(text.strip())
+    if not q:
+        return []
+    starts = [c for c in candidates if fold(c).startswith(q)]
+    words = [c for c in candidates if c not in starts and any(w.startswith(q) for w in re.split(r"[\s,()\-]+", fold(c)))]
+    return (starts + words)[:limit]

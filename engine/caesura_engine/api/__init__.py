@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -17,14 +18,25 @@ from caesura_engine.api.jobs import Jobs
 from caesura_engine.audio import ToolMissing, tool, total_duration
 from caesura_engine.export import ExportError, make_plan, run, suggested_tags
 from caesura_engine.export.writer import _lrc_text
-from caesura_engine.naming import name_sections, scan_library, to_authority
+from caesura_engine.naming import name_sections, to_authority
+from caesura_engine.naming.people import complete, scan_index
 from caesura_engine.naming.people import proposal
 from caesura_engine.project import (
-    EditError, InvalidProject, RevisionConflict, acts_from_labels, apply, create, load, read_labels, save,
+    EditError, InvalidProject, RevisionConflict, acts_from_labels, apply, cache_root, cover_file, create, load,
+    project_path, read_cover, read_labels, save, set_cover,
 )
 from caesura_engine.views import ZOOMS, overview, tile
 
 DEFAULT_PORT = 8780
+
+#: Tempo markings offered while typing one (Italian; the most common first).
+TEMPO_MARKINGS = (
+    "Allegro", "Allegro assai", "Allegro molto", "Allegro vivace", "Allegro moderato", "Allegro con brio",
+    "Allegretto", "Andante", "Andante con moto", "Andante maestoso", "Andantino", "Adagio", "Adagio ma non troppo",
+    "Larghetto", "Largo", "Lento", "Grave", "Maestoso", "Moderato", "Molto allegro", "Presto", "Prestissimo",
+    "Vivace", "Vivacissimo", "Tempo di minuetto", "Minuetto", "Più allegro", "Più mosso", "Meno mosso",
+    "Recitativo", "Sostenuto", "Agitato", "Cantabile", "Con moto",
+)
 
 
 def _error(status: int, code: str, message: str) -> HTTPException:
@@ -35,32 +47,32 @@ def create_app() -> FastAPI:
     app = FastAPI(title="caesura-opera engine", version=__version__)
     projects: dict[str, Path] = {}
     jobs = Jobs()
-    people_cache: dict[str, list[str]] = {}
+    people_cache: dict[str, dict[str, list[str]]] = {}
 
     @app.exception_handler(HTTPException)
     async def http_error(_, exc: HTTPException):
         detail = exc.detail if isinstance(exc.detail, dict) else {"error": "error", "message": str(exc.detail)}
         return JSONResponse(detail, status_code=exc.status_code)
 
-    def register(folder: Path) -> str:
-        pid = hashlib.sha1(str(folder.resolve()).lower().encode()).hexdigest()[:12]
-        projects[pid] = folder.resolve()
+    def register(path: Path) -> str:
+        pid = hashlib.sha1(str(path.resolve()).lower().encode()).hexdigest()[:12]
+        projects[pid] = path.resolve()
         return pid
 
-    def folder_of(pid: str) -> Path:
+    def path_of(pid: str) -> Path:
         if pid not in projects:
             raise _error(404, "unknown_project", "open the project first")
         return projects[pid]
 
     def read(pid: str) -> dict[str, Any]:
         try:
-            return load(folder_of(pid))
+            return load(path_of(pid))
         except InvalidProject as e:
             raise _error(400, "invalid_project", str(e)) from e
 
     def write(pid: str, project: dict[str, Any], revision: int | None) -> dict[str, Any]:
         try:
-            return save(folder_of(pid), project, expected_revision=revision)
+            return save(path_of(pid), project, expected_revision=revision)
         except RevisionConflict as e:
             raise _error(409, "revision_conflict", str(e)) from e
         except InvalidProject as e:
@@ -75,28 +87,68 @@ def create_app() -> FastAPI:
             ffmpeg = False
         return {"version": __version__, "ffmpeg": ffmpeg, "analysis": {"reachable": False, "tasks": []}}
 
+    def index_of(library: str | None) -> dict[str, list[str]]:
+        if not library or not Path(library).is_dir():
+            return {"people": [], "orchestras": [], "works": []}
+        if library not in people_cache:
+            people_cache[library] = scan_index(Path(library))
+        return people_cache[library]
+
+    def authority_of(library: str | None) -> list[str]:
+        return index_of(library)["people"]
+
+    @app.get("/complete")
+    def complete_text(kind: str, q: str = "", library: str | None = None) -> dict[str, Any]:
+        """Completions of what the user types, from what the library already spells (people, orchestras, works)
+        and fixed lists (tempo markings, genres)."""
+        lists = {**index_of(library), "tempos": list(TEMPO_MARKINGS), "genres": ["Classical"]}
+        if kind not in lists:
+            raise _error(400, "bad_kind", f"kind must be one of {sorted(lists)}")
+        found = complete(q, lists[kind])
+        if kind == "people" and q.strip() and not found:
+            form = to_authority(q, lists["people"])
+            found = [form] if form != q.strip() else []
+        return {"matches": found}
+
+    @app.post("/shutdown")
+    def shutdown() -> dict[str, Any]:
+        """Stops the engine (the app calls it when it closes)."""
+        threading.Timer(0.2, lambda: os._exit(0)).start()
+        return {"stopping": True}
+
+    @app.post("/inspect")
+    def inspect(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        """Tags and cover of audio files, before a project exists (the New project dialog)."""
+        from caesura_engine.inspect import inspect_audio
+
+        try:
+            return inspect_audio([Path(p) for p in body["audio"]], authority_of(body.get("library")))
+        except (OSError, subprocess.CalledProcessError) as e:
+            raise _error(400, "bad_input", str(e)) from e
+
     # ------------------------------------------------------------------ projects
     @app.post("/projects", status_code=201)
     def new_project(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
-        folder = Path(body["folder"])
+        path = project_path(Path(body["path"]))
         try:
-            p = create(folder, [Path(a) for a in body["audio"]], genre=body.get("genre", "opera"),
+            p = create(path, [Path(a) for a in body["audio"]], genre=body.get("genre", "opera"),
                        language=body.get("language", "it"),
                        score=Path(body["score"]) if body.get("score") else None,
                        cover=Path(body["cover"]) if body.get("cover") else None,
-                       title=body.get("title"), composer=body.get("composer"))
+                       title=body.get("title"), composer=body.get("composer"),
+                       artist=body.get("artist"), orchestra=body.get("orchestra"))
         except FileExistsError as e:
             raise _error(400, "project_exists", str(e)) from e
         except (FileNotFoundError, OSError) as e:
             raise _error(400, "bad_input", str(e)) from e
-        return {"id": register(folder), "project": p}
+        return {"id": register(path), "project": p}
 
     @app.post("/projects/open")
     def open_project(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
-        folder = Path(body["folder"])
-        if not (folder / "project.json").exists():
-            raise _error(404, "no_project", f"no project.json in {folder}")
-        pid = register(folder)
+        path = Path(body["path"])
+        if not path.is_file():
+            raise _error(404, "no_project", f"no project file {path}")
+        pid = register(path)
         return {"id": pid, "project": read(pid)}
 
     @app.get("/projects/{pid}")
@@ -118,6 +170,22 @@ def create_app() -> FastAPI:
             raise _error(400, "bad_edit", str(e)) from e
         return write(pid, changed, project["revision"])
 
+    @app.get("/projects/{pid}/cover")
+    def get_cover(pid: str) -> Response:
+        found = read_cover(path_of(pid))
+        if not found:
+            raise _error(404, "no_cover", "the project has no cover")
+        name, data = found
+        return Response(data, media_type="image/png" if name.endswith(".png") else "image/jpeg")
+
+    @app.post("/projects/{pid}/cover")
+    def change_cover(pid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        """Stores an image in the project as its cover (or removes the cover with path null)."""
+        image = Path(body["path"]) if body.get("path") else None
+        if image is not None and not image.exists():
+            raise _error(400, "bad_input", f"no such file: {image}")
+        return set_cover(path_of(pid), image)
+
     @app.post("/projects/{pid}/labels")
     def labels(pid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         project = read(pid)
@@ -131,7 +199,7 @@ def create_app() -> FastAPI:
     @app.get("/projects/{pid}/audio/overview")
     def audio_overview(pid: str) -> dict[str, Any]:
         project = read(pid)
-        return overview(project["inputs"]["audio"], folder_of(pid) / "cache")
+        return overview(project["inputs"]["audio"], cache_root())
 
     @app.get("/projects/{pid}/audio/tiles/{layer}/{zoom}/{index}.png")
     def audio_tile(pid: str, layer: str, zoom: int, index: int) -> Response:
@@ -139,7 +207,7 @@ def create_app() -> FastAPI:
         if zoom not in ZOOMS:
             raise _error(400, "bad_zoom", f"zoom must be one of {ZOOMS}")
         try:
-            data = tile(project["inputs"]["audio"], folder_of(pid) / "cache", layer, zoom, index)
+            data = tile(project["inputs"]["audio"], cache_root(), layer, zoom, index)
         except ValueError as e:
             raise _error(400, "bad_tile", str(e)) from e
         return Response(data, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
@@ -155,11 +223,7 @@ def create_app() -> FastAPI:
 
     @app.get("/people")
     def people(q: str = "", library: str | None = None) -> dict[str, Any]:
-        authority: list[str] = []
-        if library:
-            if library not in people_cache:
-                people_cache[library] = scan_library(Path(library))
-            authority = people_cache[library]
+        authority = authority_of(library)
         words = q.lower().split()
         found = [n for n in authority if all(w in n.lower() for w in words)][:20]
         return {"people": found, "proposal": to_authority(q, authority) if q.strip() else "",
@@ -186,7 +250,8 @@ def create_app() -> FastAPI:
         decisions = body.get("decisions") or {}
         if any(i.action == "ask" and i.section not in decisions for i in plan.items):
             raise _error(400, "files_exist", "some files already exist: choose overwrite or skip")
-        job = jobs.start("export", lambda j: run(project, plan, decisions, progress=j.report))
+        cover = cover_file(path_of(pid))
+        job = jobs.start("export", lambda j: run(project, plan, decisions, progress=j.report, cover_image=cover))
         return JSONResponse({"job": job.id}, status_code=202)
 
     @app.get("/jobs/{job_id}")
@@ -240,9 +305,21 @@ def _watch_parent(pid: int) -> None:
     threading.Thread(target=loop, daemon=True).start()
 
 
-def serve(port: int = DEFAULT_PORT, parent: int | None = None) -> None:
+def serve(port: int = DEFAULT_PORT, parent: int | None = None, log: Path | None = None) -> None:
+    """Runs the API. With `log` (or when there is no console, as under pythonw.exe), the output goes to that file."""
+    import sys
+
     import uvicorn
 
+    if log is None and sys.stdout is None:
+        log = Path(__file__).resolve().parents[2] / "logs" / "engine.log"
+    if log is not None:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        if log.exists() and log.stat().st_size > 2_000_000:
+            log.replace(log.with_suffix(".old.log"))
+        stream = open(log, "a", encoding="utf-8", buffering=1)  # noqa: SIM115 (open for the whole run)
+        sys.stdout = sys.stderr = stream
+        print(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} engine on 127.0.0.1:{port}, parent {parent}", flush=True)
     if parent:
         _watch_parent(parent)
     uvicorn.run(create_app(), host="127.0.0.1", port=port, log_level="warning")

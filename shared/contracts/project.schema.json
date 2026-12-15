@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "caesura-opera/shared/contracts/project.schema.json",
   "title": "caesura-opera work project (project.json)",
-  "description": "The editable state of one work. It lives in a folder <name>.caesura/ next to a cache/ folder keyed by file hash, and is never exported. Times are seconds on the work timeline (the input audio files played one after the other). Every value that an analysis can propose is a Value: {value, source, confidence}. A Value with source 'manual' is never overwritten by an analysis.",
+  "description": "The editable state of one work. It is the project.json inside a <name>.csra file (a ZIP that also keeps the cover), and is never exported. Times are seconds on the work timeline (the input audio files played one after the other). Every value that an analysis can propose is a Value: {value, source, confidence}. A Value with source 'manual' is never overwritten by an analysis.",
   "type": "object",
   "required": ["schema_version", "genre", "work", "inputs", "cast", "acts"],
   "additionalProperties": false,
@@ -86,7 +86,7 @@
         "score": {"$ref": "#/$defs/ScoreInput"},
         "libretto": {"$ref": "#/$defs/TextInput"},
         "translations": {"type": "array", "items": {"$ref": "#/$defs/TextInput"}},
-        "cover": {"$ref": "#/$defs/FileRef"}
+        "cover": {"$ref": "#/$defs/FileRef", "description": "With embedded: true, path is the name of the image inside the .csra file (cover.jpg or cover.png)."}
       }
     },
     "Character": {

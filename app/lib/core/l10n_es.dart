@@ -42,7 +42,6 @@ const es = <String, String>{
   'Score text': 'Texto de la partitura',
 
   // ------------------------------------------------------------------ opera screen
-  'Choose the project folder (.caesura)': 'Elige la carpeta del proyecto (.caesura)',
   'Import labels': 'Importar etiquetas',
   'The labels replace every section of the project. Continue?': 'Las etiquetas reemplazan todas las secciones del proyecto. ¿Continuar?',
   'Cancel': 'Cancelar',
@@ -203,4 +202,21 @@ const es = <String, String>{
   'the end must stay between the start of the section and the next cut': 'el fin debe quedar entre el inicio de la sección y el corte siguiente',
   'every character needs a name': 'cada personaje necesita un nombre',
   'The project changed elsewhere: it was reloaded. Repeat the last change.': 'El proyecto cambió en otro lado: se recargó. Repite el último cambio.',
+
+  // ------------------------------------------------------------------ editor and new project (2)
+  'Tab: {s}': 'Tab: {s}',
+  '{n} files': '{n} archivos',
+  'Choose the cover': 'Elegir la portada',
+  'Score': 'Partitura',
+  'Performer': 'Intérprete',
+  'Performer (artist)': 'Intérprete (artist)',
+  'Click the picture to change it.': 'Haz clic en la imagen para cambiarla.',
+  'Empty album or genre: the suggestion is used when exporting. Title and track come from each section.': 'Álbum o género vacíos: al exportar se usa la sugerencia. El título y la pista salen de cada sección.',
+  'Empty: built from the fields': 'Vacío: se construye con los campos',
+  'Zoom out (Ctrl+3, Ctrl+wheel)': 'Alejar (Ctrl+3, Ctrl+rueda)',
+  'Zoom in (Ctrl+1, Ctrl+wheel)': 'Acercar (Ctrl+1, Ctrl+rueda)',
+  'Fit the section (Ctrl+E)': 'Ajustar a la sección (Ctrl+E)',
+  'Fit the whole work (Ctrl+F)': 'Ajustar a toda la obra (Ctrl+F)',
+  'Here the full score will show the page being played, following the audio, once the score is analysed.': 'Aquí la partitura orquestal mostrará la página que suena, siguiendo el audio, cuando la partitura esté analizada.',
+  'Where to keep the project': 'Dónde guardar el proyecto',
 };

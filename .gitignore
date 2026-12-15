@@ -18,6 +18,7 @@ TODO.md
 
 # --- Work projects and caches of the engine and the analysis service ---
 *.caesura/
+*.csra
 engine/cache/
 analysis/cache/
 analysis/models/

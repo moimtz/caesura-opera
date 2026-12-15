@@ -18,7 +18,9 @@ Map<String, dynamic> sharedJson(String relative) {
 }
 
 class FakeEngine extends EngineApi {
-  FakeEngine() : project = sharedJson('contracts/project_example.json');
+  FakeEngine() : project = sharedJson('contracts/project_example.json') {
+    (project['tags'] as Map).remove('album'); // so the panel has an album to suggest
+  }
   Map<String, dynamic> project;
   final ops = <Map<String, dynamic>>[];
 
@@ -72,14 +74,44 @@ class FakeEngine extends EngineApi {
   @override
   Future<Map<String, dynamic>> people(String query, String? library) async => {'people': [], 'proposal': query};
   @override
-  Future<Map<String, dynamic>> exportPlan(String id, String destination, Map<String, dynamic> options) async =>
-      {'files': [], 'warnings': [], 'tags': {}};
+  Future<Map<String, dynamic>> exportPlan(String id, String destination, Map<String, dynamic> options) async {
+    const work = 'MOZART, Wolfgang Amadeus/Operas/Don Giovanni';
+    return {
+      'files': [
+        {'section': 's1', 'track': 1, 'path': '$destination/$work/Atto I/Overture.mp3', 'exists': false, 'action': 'write'},
+        {'section': 's2', 'track': 2, 'path': '$destination/$work/Atto I/I. Notte e giorno faticar.mp3', 'exists': true, 'action': 'ask'},
+      ],
+      'warnings': [],
+      'tags': {},
+      'cover': '$destination/$work/cover.jpg',
+    };
+  }
   @override
   Future<String> startExport(String id, String destination, Map<String, dynamic> options, Map<String, String> decisions) async => 'j1';
   @override
   Future<Map<String, dynamic>> job(String jobId) async => {'status': 'done', 'progress': 1.0, 'result': []};
   @override
   Future<void> cancelJob(String jobId) async {}
+  @override
+  Future<Map<String, dynamic>> inspect(List<String> audio, String? library) async => {
+        'values': {'title': 'Don Giovanni', 'composer': 'Wolfgang Amadeus Mozart', 'artist': 'KARAJAN, Herbert von',
+            'orchestra': 'Berliner Philharmoniker', 'album': ''},
+        'suggestions': {'composer': 'MOZART, Wolfgang Amadeus'},
+        'duration': 10390.9,
+        'cover': null,
+      };
+  @override
+  Future<Map<String, dynamic>> setCover(String id, String? path) async => project;
+  @override
+  Future<void> shutdown() async {}
+  @override
+  Future<List<String>> complete(String kind, String text, String? library) async => switch (kind) {
+        'people' => ['KARAJAN, Herbert von', 'MOZART, Wolfgang Amadeus']
+            .where((n) => n.toLowerCase().startsWith(text.toLowerCase()))
+            .toList(),
+        'tempos' => ['Allegro', 'Allegro assai', 'Andante'].where((n) => n.startsWith(text)).toList(),
+        _ => <String>[],
+      };
 }
 
 class FakePlayer implements TimelinePlayer {

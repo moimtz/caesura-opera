@@ -30,19 +30,35 @@ flutter run -d windows
 The app starts the engine by itself (it needs `engine\.venv`). In **Settings** choose the music library (for the
 names of people) and the usual export destination.
 
-1. **Opera → New project**: the audio files of the work (several files play one after the other), title,
-   composer, cover and, optionally, the full score. Or **Open project** (a `.caesura` folder).
-2. **Manual cuts** makes one section of the whole work; then cut it while listening:
-   - **space** play / pause, **← →** 5 s back / forward, **[ ]** previous / next cut;
-   - **M** (or *Cut here*) cuts the section under the cursor at the cursor;
-   - in the spectrogram, drag the coloured lines of the selected section to move its cuts; click to move the
-     cursor; the bar above it is the whole work (click to jump).
+1. **Opera → New project**: choose the audio files (several files play one after the other). Their tags and
+   cover fill the dialog and can be edited. Grey text in a box is a suggestion, and **Tab** takes it; while
+   typing, completions from the library (people, orchestras, works), the cast or the tempo markings show
+   under the box, and Tab takes them too. The project is one file, `<title>.csra`, next to the audio (click its
+   name at the bottom to keep it elsewhere); **Open project** opens a `.csra`.
+   Click the cover to choose another one. The album and the track numbers are made later by themselves.
+2. **Manual cuts** makes one section of the whole work; then cut it while listening. The audio is navigated as in
+   Audacity:
+
+   | Key / mouse | Action |
+   |---|---|
+   | space | play / pause |
+   | ← → | cursor 5 s back / forward |
+   | Home / End | cursor to the start / end of the work |
+   | [ ] | previous / next cut |
+   | M | cut the section under the cursor at the cursor |
+   | wheel | scroll left / right |
+   | Ctrl + wheel, Ctrl+1 / Ctrl+3 | zoom in / out around the mouse |
+   | Ctrl+E / Ctrl+F | fit the selected section / the whole work |
+
+   The bar above shows the whole work and frames the part in view (click to jump, drag to move the view). Drag the
+   lines of the selected section (green: start, red: end), or the chips with their times under them, to move its
+   cuts. Enter or Esc leaves a text box, so the keys work on the audio again.
+   The view starts fitted to the whole work and never zooms or jumps by itself when cutting.
    Or **Import labels** from Audacity (they replace the sections).
 3. In the tree, right-click a section to join it with the next one or to start a new act there.
-4. **Section** tab: number, kind, incipit, tempo marking, singers, or a manual title. The final name and path are
-   shown on top, with warnings.
-5. **Work** tab: title, composer, conductor and orchestra (the wand button gives the library's form of a name),
-   album (suggested), naming options and the cast.
+4. Under the audio: the final name and path of the selected section, then its number, kind, incipit, tempo
+   marking, singers and an optional manual title (Tab takes the computed one to edit it).
+5. **Tags** tab: cover, title, composer, performer, orchestra, album and genre.
 6. **Export**: destination, MP3 or FLAC, cover, what to do with existing files; **Preview** shows the tree, then
    **Export** writes it with a progress bar.
 
@@ -60,12 +76,12 @@ be called, then *File > Export > Labels*:
 Then, in a terminal (Git Bash) in the `engine` folder with its `.venv` active:
 
 ```bash
-python -m caesura_engine new "D:/Work/Don Giovanni.caesura" "D:/Rips/DG-1.flac" "D:/Rips/DG-2.flac" \
+python -m caesura_engine new "D:/Work/Don Giovanni.csra" "D:/Rips/DG-1.flac" "D:/Rips/DG-2.flac" \
     --cover "D:/Rips/cover.jpg" --title "Don Giovanni" --composer "MOZART, Wolfgang Amadeus"
-python -m caesura_engine labels "D:/Work/Don Giovanni.caesura" "D:/Work/DG labels.txt"
-python -m caesura_engine tags "D:/Work/Don Giovanni.caesura" --artist "KARAJAN, Herbert von" --orchestra "Berliner Philharmoniker"
-python -m caesura_engine export "D:/Work/Don Giovanni.caesura" "D:/Library" --dry-run   # only shows the tree
-python -m caesura_engine export "D:/Work/Don Giovanni.caesura" "D:/Library"             # writes it
+python -m caesura_engine labels "D:/Work/Don Giovanni.csra" "D:/Work/DG labels.txt"
+python -m caesura_engine tags "D:/Work/Don Giovanni.csra" --artist "KARAJAN, Herbert von" --orchestra "Berliner Philharmoniker"
+python -m caesura_engine export "D:/Work/Don Giovanni.csra" "D:/Library" --dry-run   # only shows the tree
+python -m caesura_engine export "D:/Work/Don Giovanni.csra" "D:/Library"             # writes it
 ```
 
 `export` writes MP3 at 320 kb/s by default (`--format flac`, `--bitrate 256`), with the tags of the conventions,

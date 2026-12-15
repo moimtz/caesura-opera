@@ -21,8 +21,10 @@ from caesura_engine.genres import load_genres
 
 
 def _project_arg(path: Path) -> Path:
-    """A project folder, or its project.json."""
-    return path.parent if path.name == "project.json" else path
+    """A project file (.csra; the extension may be left out)."""
+    from caesura_engine.project import project_path
+
+    return project_path(path)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -33,9 +35,10 @@ def main(argv: list[str] | None = None) -> int:
     serve = sub.add_parser("serve", help="run the local API for the app (127.0.0.1)")
     serve.add_argument("--port", type=int, default=8780)
     serve.add_argument("--parent", type=int, help="stop when this process (the app) ends")
+    serve.add_argument("--log", type=Path, help="write the output to this file (default without a console: engine/logs/engine.log)")
 
-    new = sub.add_parser("new", help="create a work project (<name>.caesura folder) from its audio files")
-    new.add_argument("folder", type=Path)
+    new = sub.add_parser("new", help="create a work project (a <name>.csra file) from its audio files")
+    new.add_argument("project", type=Path, help="the project file to create (.csra)")
     new.add_argument("audio", type=Path, nargs="+", help="the work's audio files, in playing order")
     new.add_argument("--score", type=Path)
     new.add_argument("--cover", type=Path)
@@ -49,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     labels.add_argument("labels", type=Path)
 
     names = sub.add_parser("names", help="print the track, title and library path of every section")
-    names.add_argument("project", type=Path, help="a project folder or a project.json")
+    names.add_argument("project", type=Path, help="a project file (.csra) or a project.json")
 
     tags = sub.add_parser("tags", help="set the work's tags (album is suggested when left out)")
     tags.add_argument("project", type=Path)
@@ -78,23 +81,24 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "serve":
         from caesura_engine.api import serve as run_server
 
-        print(f"caesura-opera engine on http://127.0.0.1:{args.port} (Ctrl+C to stop)", flush=True)
-        run_server(args.port, args.parent)
+        if sys.stdout is not None:
+            print(f"caesura-opera engine on http://127.0.0.1:{args.port} (Ctrl+C to stop)", flush=True)
+        run_server(args.port, args.parent, args.log)
     elif args.command == "new":
         from caesura_engine.project import create
 
-        p = create(args.folder, args.audio, genre=args.genre, language=args.language, score=args.score,
+        p = create(args.project, args.audio, genre=args.genre, language=args.language, score=args.score,
                    cover=args.cover, title=args.title, composer=args.composer)
         total = sum(f["duration"] for f in p["inputs"]["audio"])
-        print(f"created {args.folder} ({len(args.audio)} audio files, {total / 60:.1f} min)")
+        print(f"created {_project_arg(args.project)} ({len(args.audio)} audio files, {total / 60:.1f} min)")
     elif args.command == "labels":
         from caesura_engine.audio import total_duration
         from caesura_engine.project import acts_from_labels, load, read_labels, save
 
-        folder = _project_arg(args.project)
-        p = load(folder)
+        project_file = _project_arg(args.project)
+        p = load(project_file)
         p["acts"] = acts_from_labels(read_labels(args.labels), total_duration(p["inputs"]["audio"]))
-        save(folder, p, expected_revision=p["revision"])
+        save(project_file, p, expected_revision=p["revision"])
         count = sum(len(n["sections"]) for a in p["acts"] for n in a["numbers"])
         print(f"{count} sections in {len(p['acts'])} acts")
     elif args.command == "names":
@@ -102,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
         from caesura_engine.project import load
 
         path = args.project
-        project = json.loads(path.read_text(encoding="utf-8")) if path.suffix == ".json" else load(path)
+        project = json.loads(path.read_text(encoding="utf-8")) if path.suffix == ".json" else load(_project_arg(path))
         for n in name_sections(project):
             print(f"{n['track']:>3}  {n['title']}\n     {n['path']}")
             for w in n["warnings"]:
@@ -111,8 +115,8 @@ def main(argv: list[str] | None = None) -> int:
         from caesura_engine.export import suggested_tags
         from caesura_engine.project import load, save, value
 
-        folder = _project_arg(args.project)
-        p = load(folder)
+        project_file = _project_arg(args.project)
+        p = load(project_file)
         for key in ("artist", "orchestra", "composer", "album"):
             if getattr(args, key):
                 p.setdefault("tags", {})[key] = value(getattr(args, key), "manual", 1)
@@ -120,15 +124,15 @@ def main(argv: list[str] | None = None) -> int:
             p["work"]["composer"] = value(args.composer, "manual", 1)
         if args.title:
             p["work"]["title"] = value(args.title, "manual", 1)
-        p = save(folder, p, expected_revision=p["revision"])
+        p = save(project_file, p, expected_revision=p["revision"])
         for key, v in suggested_tags(p).items():
             print(f"{key:<9} {v}")
     elif args.command == "export":
         from caesura_engine.export import make_plan, run
-        from caesura_engine.project import load
+        from caesura_engine.project import cover_file, load
 
-        folder = _project_arg(args.project)
-        p = load(folder)
+        project_file = _project_arg(args.project)
+        p = load(project_file)
         overrides = {k: v for k, v in {"format": args.format, "mp3_bitrate": args.bitrate,
                                        "if_exists": args.if_exists}.items() if v}
         if args.no_cover:
@@ -147,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
         if any(i.action == "ask" for i in plan.items):
             print("Some files already exist: run again with --if-exists overwrite or --if-exists skip.")
             return 2
-        done = run(p, plan, progress=lambda k, n, t: print(f"  {k}/{n} {t}", flush=True))
+        done = run(p, plan, progress=lambda k, n, t: print(f"  {k}/{n} {t}", flush=True), cover_image=cover_file(project_file))
         print(f"{len(done)} files written")
     elif args.command == "person":
         from caesura_engine.naming import scan_library, to_authority

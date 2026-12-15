@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import os
 import shutil
-import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from caesura_engine.audio import pieces, tool
+from caesura_engine.audio import pieces, run_tool, tool
 from caesura_engine.export.plan import Plan
 from caesura_engine.lyrics.lrc import CastMember, LrcPhrase, render_lrc
 from caesura_engine.project.store import plain
@@ -37,7 +36,7 @@ def cut(audio: list[dict], start: float, end: float, out: Path, fmt: str = "mp3"
     cmd += ["-vn", "-map_metadata", "-1"]
     cmd += ["-c:a", "flac"] if fmt == "flac" else ["-c:a", "libmp3lame", "-b:a", f"{bitrate}k"]
     cmd.append(str(out))
-    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    result = run_tool(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode != 0:
         raise ExportError(f"ffmpeg failed for {out.name}: {result.stderr.strip()[-500:]}")
 
@@ -89,15 +88,16 @@ def _lrc_text(project: dict[str, Any], section: dict[str, Any], languages: list[
 
 
 def run(project: dict[str, Any], plan: Plan, decisions: dict[str, str] | None = None,
-        progress: Progress | None = None) -> list[dict[str, Any]]:
-    """Writes the plan. `decisions` resolves the 'ask' items: section id -> 'overwrite' | 'skip'."""
+        progress: Progress | None = None, cover_image: Path | None = None) -> list[dict[str, Any]]:
+    """Writes the plan. `decisions` resolves the 'ask' items: section id -> 'overwrite' | 'skip'. `cover_image`
+    is the project's cover as a file (store.cover_file), embedded in each file and copied next to the acts."""
     decisions = decisions or {}
     undecided = [i.section for i in plan.items if i.action == "ask" and i.section not in decisions]
     if undecided:
         raise ExportError(f"{len(undecided)} files already exist: choose overwrite or skip for them")
     sections = {s["id"]: s for a in project["acts"] for n in a["numbers"] for s in n["sections"]}
     opts = plan.options
-    cover_src = Path(project["inputs"]["cover"]["path"]) if plan.cover_path else None
+    cover_src = cover_image if plan.cover_path else None
     results = []
     todo = [i for i in plan.items if (decisions.get(i.section) or i.action) in ("write", "overwrite")]
     for k, item in enumerate(todo, 1):

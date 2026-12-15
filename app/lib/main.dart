@@ -1,16 +1,27 @@
+import 'dart:ui' show AppExitResponse;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
 import 'core/app_state.dart';
+import 'core/engine.dart';
 import 'core/i18n.dart';
 import 'core/theme.dart';
 import 'screens/home.dart';
+
+// ignore: unused_element (kept alive for the whole run)
+AppLifecycleListener? _exitListener;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final state = AppState();
   await state.init();
+  // when the window closes, stop the engine if this app started it (it would also stop by itself, a bit later)
+  _exitListener = AppLifecycleListener(onExitRequested: () async {
+    await EngineLauncher.shutdownIfStarted(HttpEngine());
+    return AppExitResponse.exit;
+  });
   runApp(ChangeNotifierProvider.value(value: state, child: const CaesuraApp()));
 }
 
