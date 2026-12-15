@@ -1,0 +1,10 @@
+{
+  "description": "Genres offered by the genre selector, in display order. Only active genres open their screen; the others are shown disabled ('coming soon'). Display names are translated in the app (tr). Read by engine/caesura_engine/genres and app/lib/core/genres.dart.",
+  "genres": [
+    {"id": "opera", "active": true},
+    {"id": "orchestral", "active": false},
+    {"id": "concerto", "active": false},
+    {"id": "chamber", "active": false},
+    {"id": "solo", "active": false}
+  ]
+}

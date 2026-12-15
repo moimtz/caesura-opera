@@ -7,7 +7,7 @@ TODO.md
 !docs/TODO.md
 
 # --- Audio and test data: commercial recordings never go to git ---
-data/
+/data/
 *.mp3
 *.flac
 *.wav
