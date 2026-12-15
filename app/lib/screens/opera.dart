@@ -10,44 +10,40 @@ class OperaScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final titles = [tr('Divisions'), tr('Audio and lyrics'), tr('Score text')];
+    final panes = [
+      (Icons.account_tree_outlined, tr('Divisions')),
+      (Icons.graphic_eq, tr('Audio and lyrics')),
+      (Icons.library_music_outlined, tr('Score text')),
+    ];
     return Scaffold(
       appBar: AppBar(
-        title: Text(tr('Untitled project'), style: const TextStyle(fontSize: kFsTitle)),
+        title: Text(tr('Untitled project')),
         actions: [
-          TextButton(onPressed: null, child: Text(tr('Automatic cuts'))),
-          TextButton(onPressed: null, child: Text(tr('Manual cuts'))),
-          TextButton(onPressed: null, child: Text(tr('Export'))),
-          const SizedBox(width: 8),
+          OutlinedButton(onPressed: null, child: Text(tr('Automatic cuts'))),
+          const SizedBox(width: kGap),
+          OutlinedButton(onPressed: null, child: Text(tr('Manual cuts'))),
+          const SizedBox(width: 16),
+          FilledButton(onPressed: null, child: Text(tr('Export'))),
+          const SizedBox(width: 12),
         ],
       ),
       body: Row(
         children: [
-          for (var i = 0; i < titles.length; i++) ...[
-            if (i > 0) const VerticalDivider(width: 1),
+          for (var i = 0; i < panes.length; i++) ...[
+            if (i > 0) const VerticalDivider(),
             Expanded(
               flex: (kOperaPaneShares[i] * 100).round(),
-              child: _Pane(key: ValueKey('pane-$i'), title: titles[i]),
+              child: ColoredBox(
+                key: ValueKey('pane-$i'),
+                color: Theme.of(context).colorScheme.surfaceContainerLowest,
+                child: Column(children: [
+                  PaneHeader(icon: panes[i].$1, title: panes[i].$2),
+                  const Expanded(child: SizedBox()),
+                ]),
+              ),
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _Pane extends StatelessWidget {
-  const _Pane({super.key, required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(8),
-      child: Align(
-        alignment: Alignment.topLeft,
-        child: Text(title, style: const TextStyle(fontSize: kFsSection), overflow: TextOverflow.ellipsis),
       ),
     );
   }

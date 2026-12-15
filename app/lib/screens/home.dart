@@ -4,17 +4,13 @@ import '../core/genres.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
 import 'opera.dart';
+import 'settings.dart';
 
 /// Start screen: the genre selector. Only active genres open their screen; the others say "Coming soon".
-class HomeScreen extends StatefulWidget {
+class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
-  @override
-  State<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _HomeScreenState extends State<HomeScreen> {
-  void _open(Genre g) {
+  void _open(BuildContext context, Genre g) {
     if (g.id == 'opera') {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const OperaScreen()));
     }
@@ -22,18 +18,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('caesura-opera', style: TextStyle(fontSize: kFsTitle)),
+        title: const Padding(padding: EdgeInsets.only(left: 12), child: Text('caesura-opera')),
         actions: [
-          PopupMenuButton<String>(
-            tooltip: tr('Language'),
-            icon: const Icon(Icons.language),
-            onSelected: (code) => setState(() => setUiLang(code)),
-            itemBuilder: (_) => [
-              for (final e in uiLanguages.entries) PopupMenuItem(value: e.key, child: Text(e.value)),
-            ],
+          IconButton(
+            key: const ValueKey('open-settings'),
+            tooltip: tr('Settings'),
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
           ),
+          const SizedBox(width: kGap),
         ],
       ),
       body: Center(
@@ -43,18 +39,34 @@ class _HomeScreenState extends State<HomeScreen> {
             shrinkWrap: true,
             padding: const EdgeInsets.all(16),
             children: [
-              Text(tr('Choose a genre'), style: const TextStyle(fontSize: kFsSection)),
+              Text(tr('Choose a genre'),
+                  style: TextStyle(fontSize: kFsSection, fontWeight: FontWeight.w600, color: cs.primary)),
               const SizedBox(height: 8),
-              for (final g in kGenres)
-                ListTile(
-                  key: ValueKey('genre-${g.id}'),
-                  enabled: g.active,
-                  title: Text(g.label),
-                  subtitle: g.active ? null : Text(tr('Coming soon')),
-                  onTap: g.active ? () => _open(g) : null,
+              Card(
+                elevation: 0,
+                color: cs.surfaceContainerLowest,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(kRadius),
+                  side: BorderSide(color: cs.outlineVariant),
                 ),
-              const SizedBox(height: 8),
-              Text('v$kAppVersion', style: const TextStyle(fontSize: kFsTiny), textAlign: TextAlign.center),
+                clipBehavior: Clip.antiAlias,
+                child: Column(children: [
+                  for (final (i, g) in kGenres.indexed) ...[
+                    if (i > 0) const Divider(),
+                    ListTile(
+                      key: ValueKey('genre-${g.id}'),
+                      enabled: g.active,
+                      title: Text(g.label, style: const TextStyle(fontSize: kFsBody)),
+                      subtitle: g.active ? null : Text(tr('Coming soon'), style: const TextStyle(fontSize: kFsTiny)),
+                      trailing: g.active ? Icon(Icons.chevron_right, size: kIconSize, color: cs.primary) : null,
+                      onTap: g.active ? () => _open(context, g) : null,
+                    ),
+                  ],
+                ]),
+              ),
+              const SizedBox(height: 12),
+              Text('v$kAppVersion',
+                  style: TextStyle(fontSize: kFsTiny, color: cs.onSurfaceVariant), textAlign: TextAlign.center),
             ],
           ),
         ),

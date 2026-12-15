@@ -9,6 +9,22 @@ const es = <String, String>{
   'Coming soon': 'Próximamente',
   'Choose a genre': 'Elige un género',
 
+  // ------------------------------------------------------------------ settings
+  'Settings': 'Ajustes',
+  'Interface': 'Interfaz',
+  'Appearance': 'Apariencia',
+  'Mode': 'Modo',
+  'System follows the light or dark mode of Windows.': 'Sistema sigue el modo claro u oscuro de Windows.',
+  'System': 'Sistema',
+  'Light': 'Claro',
+  'Dark': 'Oscuro',
+  'Palette': 'Paleta',
+  'Colours of the app; each palette has a light and a dark version.':
+      'Colores de la aplicación; cada paleta tiene una versión clara y una oscura.',
+  'Stage (burgundy and green)': 'Escenario (vino y verde)',
+  'Library (petrol and green)': 'Biblioteca (petróleo y verde)',
+  'Paper (sepia and olive)': 'Papel (sepia y oliva)',
+
   // ------------------------------------------------------------------ genres
   'Opera': 'Ópera',
   'Orchestral': 'Orquestal',
