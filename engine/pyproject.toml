@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Light engine of caesura-opera: work project, naming, LRC, export and the local API."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = ["jsonschema>=4.21"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

@@ -58,7 +58,7 @@ translator (always marked `ai`). The export picks one or more languages and thei
 
 A new block starts every time the text of any voice changes, with a full snapshot of the current group of voices
 (a silent voice shows `-`, one line per language) so the display does not jump. The exact rules and their test
-cases are in `shared/contracts/lrc.md` and `lrc_cases.json` (phase 1).
+cases are in `shared/contracts/lrc.md` and `lrc_cases.json`.
 
 ## Parts
 

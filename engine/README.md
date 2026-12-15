@@ -10,10 +10,10 @@ engine/
 │   ├── cli.py           python -m caesura_engine <command>   (version, genres)
 │   ├── project/         the work project (project.json), with source and confidence of every value
 │   ├── naming/          section + conventions → file name and suggested ID3 tags
-│   ├── lyrics/          phrases → blocks → LRC text, languages
+│   ├── lyrics/          lrc.py: phrases → blocks → LRC text (shared/contracts/lrc.md)
 │   ├── export/          cut with ffmpeg, write tags, build the folder tree
 │   └── genres/          the genre list (shared/data/genres.json); one module per genre
-└── tests/               pytest
+└── tests/               pytest: skeleton, contracts (schema + cases), LRC
 ```
 
 ## Setup and tests (Git Bash)

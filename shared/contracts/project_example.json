@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "genre": "opera",
+  "revision": 3,
+  "work": {
+    "title": {"value": "Don Giovanni", "source": "score_structure", "confidence": 0.95, "detail": "score title page"},
+    "composer": {"value": "MOZART, Wolfgang Amadeus", "source": "library", "confidence": 1},
+    "language": "it"
+  },
+  "inputs": {
+    "audio": [
+      {"path": "D:/Work/Don Giovanni/act1.flac", "sha256": "1111111111111111111111111111111111111111111111111111111111111111", "duration": 5410.2, "offset": 0},
+      {"path": "D:/Work/Don Giovanni/act2.flac", "sha256": "2222222222222222222222222222222222222222222222222222222222222222", "duration": 4980.7, "offset": 5410.2}
+    ],
+    "score": {"path": "D:/Work/Don Giovanni/full score.pdf", "sha256": "3333333333333333333333333333333333333333333333333333333333333333", "format": "pdf", "kind": "full_score", "pages": 512},
+    "translations": [
+      {"path": "D:/Work/Don Giovanni/libretto-es.txt", "sha256": "4444444444444444444444444444444444444444444444444444444444444444", "language": "es"}
+    ]
+  },
+  "cast": [
+    {"id": "don_giovanni", "name": "Don Giovanni", "lrc_label": "DON GIOVANNI", "voice": "baritone"},
+    {"id": "donna_anna", "name": "Donna Anna", "lrc_label": "D. ANNA", "voice": "soprano", "staff_labels": ["Donna Anna", "D. Anna"]},
+    {"id": "leporello", "name": "Leporello", "lrc_label": "LEPORELLO", "voice": "bass"}
+  ],
+  "acts": [
+    {
+      "id": "a1",
+      "index": 1,
+      "numbers": [
+        {
+          "id": "a1-ov",
+          "label": {"value": null, "source": "score_structure", "confidence": 0.9},
+          "heading": {"value": "Ouverture", "source": "score_ocr", "confidence": 0.8},
+          "score_pages": [5, 28],
+          "sections": [
+            {
+              "id": "s1",
+              "kind": {"value": "overture", "source": "score_structure", "confidence": 0.95},
+              "incipit": {"value": "", "source": "default"},
+              "start": {"value": 0.0, "source": "manual", "confidence": 1},
+              "end": {"value": 362.4, "source": "boundary_snap", "confidence": 0.82, "detail": "silence"},
+              "title": {"value": null, "source": "default"},
+              "score_ref": {"page": 5, "system": 1}
+            }
+          ]
+        },
+        {
+          "id": "a1-n1",
+          "label": {"value": "I", "source": "score_structure", "confidence": 0.9},
+          "heading": {"value": "N° 1. Introduzione", "source": "score_ocr", "confidence": 0.85},
+          "score_pages": [29, 70],
+          "sections": [
+            {
+              "id": "s2",
+              "kind": {"value": "movement", "source": "score_structure", "confidence": 0.7},
+              "incipit": {"value": "Notte e giorno faticar", "source": "score_ocr", "confidence": 0.88},
+              "tempo_marking": {"value": null, "source": "manual", "confidence": 1},
+              "characters": {"value": ["leporello"], "source": "score_ocr", "confidence": 0.8},
+              "start": {"value": 362.4, "source": "chroma_align", "confidence": 0.74},
+              "end": {"value": 455.0, "source": "chroma_align", "confidence": 0.61},
+              "phrases": [
+                {
+                  "id": "p1",
+                  "character": "leporello",
+                  "start": {"value": 381.2, "source": "lyrics_align", "confidence": 0.9},
+                  "end": {"value": 384.0, "source": "lyrics_align", "confidence": 0.85},
+                  "text": {
+                    "it": {"value": "Notte e giorno faticar", "source": "score_ocr", "confidence": 0.92},
+                    "es": {"value": "Noche y día trabajar", "source": "file", "confidence": 1}
+                  },
+                  "score_ref": {"page": 31, "system": 1, "staff": 14}
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "naming": {"recitative_suffix": true, "duet_characters": false, "secco_number": "previous", "max_title_length": 60},
+  "tags": {
+    "album": {"value": "Don Giovanni - MOZART, Wolfgang Amadeus (Berliner Philharmoniker)", "source": "manual", "confidence": 1},
+    "artist": {"value": "KARAJAN, Herbert von", "source": "library", "confidence": 0.9},
+    "orchestra": {"value": "Berliner Philharmoniker", "source": "tags", "confidence": 0.8},
+    "composer": {"value": "MOZART, Wolfgang Amadeus", "source": "library", "confidence": 1},
+    "genre": {"value": "Classical", "source": "default", "confidence": 1},
+    "first_track": 1
+  },
+  "export": {"format": "mp3", "mp3_bitrate": 320, "lrc_languages": ["it", "es"], "if_exists": "ask"}
+}

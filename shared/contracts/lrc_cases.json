@@ -1,0 +1,419 @@
+{
+ "description": "Cases of shared/contracts/lrc.md. Each case: the section's phrases (times on the work timeline), its start, the languages and optional thresholds; 'lrc' is the expected file, one string per line (the file ends with a newline; an empty list is an empty file). Read by engine/tests/test_lrc.py and by the app's tests.",
+ "cast": [
+  {
+   "id": "don_giovanni",
+   "lrc_label": "DON GIOVANNI"
+  },
+  {
+   "id": "donna_anna",
+   "lrc_label": "D. ANNA"
+  },
+  {
+   "id": "don_ottavio",
+   "lrc_label": "D. OTTAVIO"
+  },
+  {
+   "id": "commendatore",
+   "lrc_label": "IL COMMENDATORE"
+  },
+  {
+   "id": "donna_elvira",
+   "lrc_label": "D. ELVIRA"
+  },
+  {
+   "id": "leporello",
+   "lrc_label": "LEPORELLO"
+  },
+  {
+   "id": "masetto",
+   "lrc_label": "MASETTO"
+  },
+  {
+   "id": "zerlina",
+   "lrc_label": "ZERLINA"
+  },
+  {
+   "id": "coro",
+   "lrc_label": "CORO"
+  }
+ ],
+ "defaults": {
+  "group_ms": 300,
+  "merge_ms": 50
+ },
+ "cases": [
+  {
+   "name": "solo, one language: name only in the first block; events within 300 ms snap together; no block during silence",
+   "section_start": 100.0,
+   "languages": [
+    "it"
+   ],
+   "phrases": [
+    {
+     "character": "leporello",
+     "start": 100.5,
+     "end": 103.2,
+     "text": {
+      "it": "Madamina, il catalogo è questo"
+     }
+    },
+    {
+     "character": "leporello",
+     "start": 103.5,
+     "end": 106.0,
+     "text": {
+      "it": "delle belle che amò il padron mio;"
+     }
+    },
+    {
+     "character": "leporello",
+     "start": 106.4,
+     "end": 109.9,
+     "text": {
+      "it": "un catalogo egli è che ho fatt'io;"
+     }
+    }
+   ],
+   "lrc": [
+    "[0:00.500]LEPORELLO:",
+    "[0:00.500]Madamina, il catalogo è questo",
+    "[0:03.200]delle belle che amò il padron mio;",
+    "[0:06.400]un catalogo egli è che ho fatt'io;"
+   ]
+  },
+  {
+   "name": "solo, two languages",
+   "section_start": 100.0,
+   "languages": [
+    "it",
+    "es"
+   ],
+   "phrases": [
+    {
+     "character": "leporello",
+     "start": 100.5,
+     "end": 103.2,
+     "text": {
+      "it": "Madamina, il catalogo è questo",
+      "es": "Señorita, este es el catálogo"
+     }
+    },
+    {
+     "character": "leporello",
+     "start": 106.4,
+     "end": 109.9,
+     "text": {
+      "it": "un catalogo egli è che ho fatt'io;",
+      "es": "un catálogo que hice yo;"
+     }
+    }
+   ],
+   "lrc": [
+    "[0:00.500]LEPORELLO:",
+    "[0:00.500]Madamina, il catalogo è questo",
+    "[0:00.500]Señorita, este es el catálogo",
+    "[0:06.400]un catalogo egli è che ho fatt'io;",
+    "[0:06.400]un catálogo que hice yo;"
+   ]
+  },
+  {
+   "name": "duet: the example of lrc.md (a silent voice shows '-' in every language)",
+   "section_start": 0.0,
+   "languages": [
+    "it",
+    "es"
+   ],
+   "phrases": [
+    {
+     "character": "donna_anna",
+     "start": 116.663,
+     "end": 118.9,
+     "text": {
+      "it": "Non sperar, se non m'uccidi,",
+      "es": "No esperes, si no me matas,"
+     }
+    },
+    {
+     "character": "leporello",
+     "start": 116.7,
+     "end": 117.656,
+     "text": {
+      "it": "Che tumulto!",
+      "es": "¡Qué tumulto!"
+     }
+    }
+   ],
+   "lrc": [
+    "[1:56.663]D. ANNA:",
+    "[1:56.663]Non sperar, se non m'uccidi,",
+    "[1:56.663]No esperes, si no me matas,",
+    "[1:56.663]LEPORELLO:",
+    "[1:56.663]Che tumulto!",
+    "[1:56.663]¡Qué tumulto!",
+    "[1:57.656]D. ANNA:",
+    "[1:57.656]Non sperar, se non m'uccidi,",
+    "[1:57.656]No esperes, si no me matas,",
+    "[1:57.656]LEPORELLO:",
+    "[1:57.656]-",
+    "[1:57.656]-"
+   ]
+  },
+  {
+   "name": "trio entering one by one: a new voice group each time a voice outside the group enters; a group keeps its voices when one stops",
+   "section_start": 0.0,
+   "languages": [
+    "it"
+   ],
+   "phrases": [
+    {
+     "character": "don_giovanni",
+     "start": 0.0,
+     "end": 4.0,
+     "text": {
+      "it": "Ah, soccorso! son tradito."
+     }
+    },
+    {
+     "character": "commendatore",
+     "start": 1.0,
+     "end": 5.0,
+     "text": {
+      "it": "Ah, soccorso! son tradito."
+     }
+    },
+    {
+     "character": "leporello",
+     "start": 2.0,
+     "end": 6.0,
+     "text": {
+      "it": "Qual misfatto! qual eccesso!"
+     }
+    }
+   ],
+   "lrc": [
+    "[0:00.000]DON GIOVANNI:",
+    "[0:00.000]Ah, soccorso! son tradito.",
+    "[0:01.000]DON GIOVANNI:",
+    "[0:01.000]Ah, soccorso! son tradito.",
+    "[0:01.000]IL COMMENDATORE:",
+    "[0:01.000]Ah, soccorso! son tradito.",
+    "[0:02.000]DON GIOVANNI:",
+    "[0:02.000]Ah, soccorso! son tradito.",
+    "[0:02.000]IL COMMENDATORE:",
+    "[0:02.000]Ah, soccorso! son tradito.",
+    "[0:02.000]LEPORELLO:",
+    "[0:02.000]Qual misfatto! qual eccesso!",
+    "[0:04.000]DON GIOVANNI:",
+    "[0:04.000]-",
+    "[0:04.000]IL COMMENDATORE:",
+    "[0:04.000]Ah, soccorso! son tradito.",
+    "[0:04.000]LEPORELLO:",
+    "[0:04.000]Qual misfatto! qual eccesso!",
+    "[0:05.000]DON GIOVANNI:",
+    "[0:05.000]-",
+    "[0:05.000]IL COMMENDATORE:",
+    "[0:05.000]-",
+    "[0:05.000]LEPORELLO:",
+    "[0:05.000]Qual misfatto! qual eccesso!"
+   ]
+  },
+  {
+   "name": "same character, back to back (end == next start): the new phrase is not silenced",
+   "section_start": 0.0,
+   "languages": [
+    "it"
+   ],
+   "phrases": [
+    {
+     "character": "zerlina",
+     "start": 0.0,
+     "end": 2.0,
+     "text": {
+      "it": "Batti, batti, o bel Masetto,"
+     }
+    },
+    {
+     "character": "zerlina",
+     "start": 2.0,
+     "end": 4.0,
+     "text": {
+      "it": "la tua povera Zerlina;"
+     }
+    },
+    {
+     "character": "zerlina",
+     "start": 4.1,
+     "end": 6.0,
+     "text": {
+      "it": "starò qui come agnellina"
+     }
+    }
+   ],
+   "lrc": [
+    "[0:00.000]ZERLINA:",
+    "[0:00.000]Batti, batti, o bel Masetto,",
+    "[0:02.000]la tua povera Zerlina;",
+    "[0:04.000]starò qui come agnellina"
+   ]
+  },
+  {
+   "name": "group threshold: 250 ms apart is one block, 310 ms apart is two",
+   "section_start": 0.0,
+   "languages": [
+    "it"
+   ],
+   "phrases": [
+    {
+     "character": "masetto",
+     "start": 0.0,
+     "end": 2.0,
+     "text": {
+      "it": "Ho capito, signor sì!"
+     }
+    },
+    {
+     "character": "zerlina",
+     "start": 0.25,
+     "end": 2.0,
+     "text": {
+      "it": "Via, via, Masetto!"
+     }
+    },
+    {
+     "character": "zerlina",
+     "start": 2.31,
+     "end": 3.0,
+     "text": {
+      "it": "Non temer:"
+     }
+    }
+   ],
+   "lrc": [
+    "[0:00.000]MASETTO:",
+    "[0:00.000]Ho capito, signor sì!",
+    "[0:00.000]ZERLINA:",
+    "[0:00.000]Via, via, Masetto!",
+    "[0:02.310]MASETTO:",
+    "[0:02.310]-",
+    "[0:02.310]ZERLINA:",
+    "[0:02.310]Non temer:"
+   ]
+  },
+  {
+   "name": "chorus and a missing translation ('-')",
+   "section_start": 0.0,
+   "languages": [
+    "it",
+    "es"
+   ],
+   "phrases": [
+    {
+     "character": "zerlina",
+     "start": 0.0,
+     "end": 3.0,
+     "text": {
+      "it": "Giovinette che fate all'amore,",
+      "es": "Jovencitas que os dais al amor,"
+     }
+    },
+    {
+     "character": "coro",
+     "start": 3.5,
+     "end": 6.0,
+     "text": {
+      "it": "Ah, che piacer!"
+     }
+    }
+   ],
+   "lrc": [
+    "[0:00.000]ZERLINA:",
+    "[0:00.000]Giovinette che fate all'amore,",
+    "[0:00.000]Jovencitas que os dais al amor,",
+    "[0:03.500]CORO:",
+    "[0:03.500]Ah, che piacer!",
+    "[0:03.500]-"
+   ]
+  },
+  {
+   "name": "times relative to the section start; rounding to the millisecond; phrases before the start and empty phrases",
+   "section_start": 3600.0,
+   "languages": [
+    "it"
+   ],
+   "phrases": [
+    {
+     "character": "don_ottavio",
+     "start": 3599.5,
+     "end": 3601.0,
+     "text": {
+      "it": "Dalla sua pace"
+     }
+    },
+    {
+     "character": "don_ottavio",
+     "start": 3659.9996,
+     "end": 3725.25,
+     "text": {
+      "it": "la mia dipende;"
+     }
+    },
+    {
+     "character": "don_ottavio",
+     "start": 3700.0,
+     "end": 3700.0,
+     "text": {
+      "it": "(ignored: end == start)"
+     }
+    }
+   ],
+   "lrc": [
+    "[0:00.000]D. OTTAVIO:",
+    "[0:00.000]Dalla sua pace",
+    "[1:00.000]la mia dipende;"
+   ]
+  },
+  {
+   "name": "merge: with group_ms below merge_ms, states closer than merge_ms become one",
+   "section_start": 0.0,
+   "languages": [
+    "it"
+   ],
+   "group_ms": 10,
+   "merge_ms": 50,
+   "phrases": [
+    {
+     "character": "donna_anna",
+     "start": 0.0,
+     "end": 2.0,
+     "text": {
+      "it": "Fuggi, crudele, fuggi!"
+     }
+    },
+    {
+     "character": "don_ottavio",
+     "start": 0.03,
+     "end": 2.0,
+     "text": {
+      "it": "Lascia, o cara,"
+     }
+    }
+   ],
+   "lrc": [
+    "[0:00.000]D. ANNA:",
+    "[0:00.000]Fuggi, crudele, fuggi!",
+    "[0:00.000]D. OTTAVIO:",
+    "[0:00.000]Lascia, o cara,"
+   ]
+  },
+  {
+   "name": "no phrases: empty file",
+   "section_start": 0.0,
+   "languages": [
+    "it"
+   ],
+   "phrases": [],
+   "lrc": []
+  }
+ ]
+}

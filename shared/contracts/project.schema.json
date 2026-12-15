@@ -1,0 +1,218 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "caesura-opera/shared/contracts/project.schema.json",
+  "title": "caesura-opera work project (project.json)",
+  "description": "The editable state of one work. It lives in a folder <name>.caesura/ next to a cache/ folder keyed by file hash, and is never exported. Times are seconds on the work timeline (the input audio files played one after the other). Every value that an analysis can propose is a Value: {value, source, confidence}. A Value with source 'manual' is never overwritten by an analysis.",
+  "type": "object",
+  "required": ["schema_version", "genre", "work", "inputs", "cast", "acts"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "genre": {"type": "string", "description": "An id of shared/data/genres.json.", "examples": ["opera"]},
+    "revision": {"type": "integer", "minimum": 0, "description": "Raised by the engine on every save; the app sends the revision it edited (optimistic locking)."},
+    "work": {"$ref": "#/$defs/Work"},
+    "inputs": {"$ref": "#/$defs/Inputs"},
+    "cast": {"type": "array", "items": {"$ref": "#/$defs/Character"}, "description": "In the fixed order used by the .lrc (usually the order of the score's cast list)."},
+    "acts": {"type": "array", "items": {"$ref": "#/$defs/Act"}},
+    "naming": {"$ref": "#/$defs/NamingOptions"},
+    "tags": {"$ref": "#/$defs/WorkTags"},
+    "export": {"$ref": "#/$defs/ExportOptions"}
+  },
+  "$defs": {
+    "Source": {
+      "enum": ["default", "manual", "file", "tags", "library", "score_structure", "score_ocr", "omr", "chroma_align", "lyrics_align", "boundary_snap", "ai"],
+      "description": "Where a value came from. default: the engine's starting value; file: an imported .txt; tags: the input audio's own tags; library: the authority list built from the user's library; ai: an optional translator or LLM (always shown as such)."
+    },
+    "Value": {
+      "type": "object",
+      "required": ["value", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "value": true,
+        "source": {"$ref": "#/$defs/Source"},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1, "description": "1 for manual and file values."},
+        "detail": {"type": "string", "description": "Optional human note, e.g. 'score page 112'."}
+      }
+    },
+    "StringValue": {"$ref": "#/$defs/Value", "properties": {"value": {"type": "string"}}},
+    "NullableStringValue": {"$ref": "#/$defs/Value", "properties": {"value": {"type": ["string", "null"]}}},
+    "TimeValue": {"$ref": "#/$defs/Value", "properties": {"value": {"type": "number", "minimum": 0}}},
+    "FileRef": {
+      "type": "object",
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "description": "Absolute path on this PC."},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "Work": {
+      "type": "object",
+      "required": ["title", "composer", "language"],
+      "additionalProperties": false,
+      "properties": {
+        "title": {"$ref": "#/$defs/StringValue", "description": "As in the library: 'Don Giovanni', 'Le Nozze di Figaro'."},
+        "composer": {"$ref": "#/$defs/StringValue", "description": "Authority form: 'MOZART, Wolfgang Amadeus'."},
+        "language": {"type": "string", "description": "ISO 639-1 code of the sung text; picks the conventions file (shared/data/conventions/<genre>.<language>.yaml).", "examples": ["it", "de", "fr"]}
+      }
+    },
+    "AudioInput": {
+      "$ref": "#/$defs/FileRef",
+      "required": ["duration"],
+      "properties": {
+        "duration": {"type": "number", "exclusiveMinimum": 0},
+        "offset": {"type": "number", "minimum": 0, "description": "Start of this file on the work timeline (sum of the previous durations)."}
+      }
+    },
+    "ScoreInput": {
+      "$ref": "#/$defs/FileRef",
+      "required": ["format"],
+      "properties": {
+        "format": {"enum": ["pdf", "musicxml"]},
+        "kind": {"enum": ["full_score"], "default": "full_score", "description": "The full orchestral score (D22)."},
+        "pages": {"type": "integer", "minimum": 1}
+      }
+    },
+    "TextInput": {
+      "$ref": "#/$defs/FileRef",
+      "required": ["language"],
+      "properties": {"language": {"type": "string"}}
+    },
+    "Inputs": {
+      "type": "object",
+      "required": ["audio", "score"],
+      "additionalProperties": false,
+      "properties": {
+        "audio": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/AudioInput"}, "description": "One or more files played in this order make the work timeline."},
+        "score": {"$ref": "#/$defs/ScoreInput"},
+        "libretto": {"$ref": "#/$defs/TextInput"},
+        "translations": {"type": "array", "items": {"$ref": "#/$defs/TextInput"}},
+        "cover": {"$ref": "#/$defs/FileRef"}
+      }
+    },
+    "Character": {
+      "type": "object",
+      "required": ["id", "name", "lrc_label"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9_]+$", "examples": ["donna_anna", "coro"]},
+        "name": {"type": "string", "description": "As in the file names: 'Donna Anna', 'Duca'."},
+        "possessive": {"type": "string", "description": "Form after a kind when it is not 'di <name>': 'del Duca'."},
+        "lrc_label": {"type": "string", "description": "Label in the .lrc, as printed in the score: 'D. ANNA', 'CORO'."},
+        "voice": {"enum": ["soprano", "mezzo", "contralto", "tenor", "baritone", "bass", "chorus", "other"]},
+        "staff_labels": {"type": "array", "items": {"type": "string"}, "description": "Labels of this character's staff in the full score ('Donna Anna', 'D. Anna'), learnt by score_text."}
+      }
+    },
+    "Act": {
+      "type": "object",
+      "required": ["id", "index", "numbers"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "index": {"type": "integer", "minimum": 1, "description": "1 for the first act; the folder name comes from the conventions ('Atto I')."},
+        "label": {"$ref": "#/$defs/NullableStringValue", "description": "Overrides the folder name when not null."},
+        "numbers": {"type": "array", "items": {"$ref": "#/$defs/Number"}}
+      }
+    },
+    "Number": {
+      "type": "object",
+      "required": ["id", "label", "sections"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "label": {"$ref": "#/$defs/NullableStringValue", "description": "Roman numeral with an optional letter, as it prefixes the names: 'IV', 'Xb', 'VIIIc'. null for an unnumbered piece (the Overture)."},
+        "heading": {"$ref": "#/$defs/NullableStringValue", "description": "The score's heading: 'N° 4. Aria', 'Finale'."},
+        "score_pages": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2, "description": "First and last page in the score."},
+        "sections": {"type": "array", "items": {"$ref": "#/$defs/Section"}}
+      }
+    },
+    "SectionKind": {
+      "enum": [
+        "overture", "prelude", "introduzione", "scena",
+        "recitativo", "recitativo_accompagnato", "arioso",
+        "aria", "cavatina", "cabaletta", "canzonetta", "ballata", "romanza",
+        "duettino", "duetto", "terzetto", "quartetto", "quintetto", "sestetto", "settetto",
+        "coro", "duetto_con_coro", "aria_con_coro",
+        "movement", "intermezzo", "ballet", "other"
+      ],
+      "description": "movement: a part of an introduzione, scena or finale; its suffix is its tempo marking, if any. The label of each kind in file names comes from the conventions file."
+    },
+    "Section": {
+      "type": "object",
+      "required": ["id", "kind", "incipit", "start", "end"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "kind": {"$ref": "#/$defs/Value", "properties": {"value": {"$ref": "#/$defs/SectionKind"}}},
+        "incipit": {"$ref": "#/$defs/StringValue", "description": "First meaningful phrase, with its punctuation: 'Leporello, ove sei?'."},
+        "tempo_marking": {"$ref": "#/$defs/NullableStringValue", "description": "Suffix of a movement, when the tempo changes: 'Allegro assai'."},
+        "characters": {"$ref": "#/$defs/Value", "properties": {"value": {"type": "array", "items": {"type": "string"}}}, "description": "Cast ids named in the suffix (the aria's singer, the duet's pair)."},
+        "start": {"$ref": "#/$defs/TimeValue"},
+        "end": {"$ref": "#/$defs/TimeValue"},
+        "title": {"$ref": "#/$defs/NullableStringValue", "description": "Manual override of the whole title; null = built by the naming engine."},
+        "score_ref": {"$ref": "#/$defs/ScoreRef", "description": "Where the section starts in the score (Scan tab)."},
+        "phrases": {"type": "array", "items": {"$ref": "#/$defs/Phrase"}}
+      }
+    },
+    "ScoreRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"page": {"type": "integer", "minimum": 1}, "system": {"type": "integer", "minimum": 1}, "staff": {"type": "integer", "minimum": 1}}
+    },
+    "Phrase": {
+      "type": "object",
+      "required": ["id", "character", "start", "end", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "character": {"type": "string", "description": "A cast id."},
+        "start": {"$ref": "#/$defs/TimeValue"},
+        "end": {"$ref": "#/$defs/TimeValue"},
+        "text": {
+          "type": "object",
+          "description": "Text per language code; the work's language is the original.",
+          "additionalProperties": {"$ref": "#/$defs/StringValue"}
+        },
+        "score_ref": {"$ref": "#/$defs/ScoreRef"}
+      }
+    },
+    "NamingOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Per-work choices that the user's library shows both ways.",
+      "properties": {
+        "recitative_suffix": {"type": "boolean", "default": true, "description": "Add '- Recitativo' (Don Giovanni) or not (Rigoletto)."},
+        "duet_characters": {"type": "boolean", "default": false, "description": "Name the two singers of duets and duettini: 'Duetto di Rigoletto e Gilda' (Rigoletto) or just 'Duetto' (Don Giovanni). Larger ensembles are never named."},
+        "secco_number": {"enum": ["previous", "next"], "default": "previous", "description": "Number given to a secco recitative printed between two numbers."},
+        "max_title_length": {"type": "integer", "minimum": 20, "default": 60, "description": "Warn when a title is longer (car display)."}
+      }
+    },
+    "WorkTags": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Tag choices for the whole work; each section's title and track are computed. Suggested values carry their source; the user accepts or edits them.",
+      "properties": {
+        "album": {"$ref": "#/$defs/StringValue"},
+        "artist": {"$ref": "#/$defs/StringValue", "description": "The conductor: 'KARAJAN, Herbert von'."},
+        "orchestra": {"$ref": "#/$defs/StringValue", "description": "Used inside album: 'Berliner Philharmoniker'."},
+        "composer": {"$ref": "#/$defs/StringValue"},
+        "genre": {"$ref": "#/$defs/StringValue"},
+        "first_track": {"type": "integer", "minimum": 1, "default": 1}
+      }
+    },
+    "ExportOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "audio": {"type": "boolean", "default": true},
+        "lrc": {"type": "boolean", "default": true},
+        "format": {"enum": ["mp3", "flac"], "default": "mp3"},
+        "mp3_bitrate": {"enum": [192, 256, 320], "default": 320},
+        "lrc_languages": {"type": "array", "items": {"type": "string"}, "description": "Languages and their order in the .lrc."},
+        "destination": {"type": "string", "description": "Library root; the tree below it comes from the conventions."},
+        "if_exists": {"enum": ["ask", "overwrite", "skip"], "default": "ask"},
+        "tags": {"type": "boolean", "default": true},
+        "cover": {"type": "boolean", "default": true}
+      }
+    }
+  }
+}
