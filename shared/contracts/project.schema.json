@@ -79,7 +79,7 @@
     },
     "Inputs": {
       "type": "object",
-      "required": ["audio", "score"],
+      "required": ["audio"],
       "additionalProperties": false,
       "properties": {
         "audio": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/AudioInput"}, "description": "One or more files played in this order make the work timeline."},

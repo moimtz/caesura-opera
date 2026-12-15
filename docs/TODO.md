@@ -1,27 +1,30 @@
 # Roadmap
 
-One branch per phase. A phase is done when its condition holds.
+A phase is done when its condition holds. First the **sectioner** (cutting and naming the tracks), then the
+**lyrics** (the `.lrc` files). Work stays on `main` until the app works; branches come later, for polishing.
 
 | Phase | Branch | Deliverable | Done when |
 |---|---|---|---|
 | 0 | `main` | Skeleton: `app/`, `engine/`, `analysis/`, `shared/`, `docs/`; READMEs; CI | CI is green |
 | 1 | `contracts` | `project.schema.json`, `api.md`, `analysis_tasks.md`, `lrc.md` + JSON cases | Reviewed |
-| 2 | `naming` | Naming engine + opera conventions YAML + ID3 suggestions | `naming_cases.json` passes |
-| 3 | `lrc` | Multilingual phrases → blocks → `.lrc` | `lrc_cases.json` passes (ensembles, solos, several languages) |
-| 4 | `export` | Exporter + local API | An opera cut from Audacity labels, end to end through the API |
-| 5 | `app-opera` | Genre selector, 20/40/40 screen, tree, waveform, manual mode, text editing, `.txt` import, export | Cutting an opera and writing its `.lrc` from the app alone |
-| 6 | `lyrics-align` | Analysis task: voice separation + transcription + text → phrases | Mean error < 2 s per section |
-| 7 | `score-text` | Task: OCR of the table of contents, headings, staff labels and the text under the vocal staves (also bilingual) | ≥ 90 % of sections right on a reference opera |
-| 8 | `chroma-align` | Task: OMR of the full score (transposing instruments to sounding pitch) + chroma + multiscale DTW + fusion | Lower error on orchestral numbers |
-| 9 | `review` | Confidence in the tree, Scan tab with score following | Reviewing an opera in < 10 min |
-| 10 | `translate` | Optional translation task | Swappable, always marked `ai` |
-| 11 | `genres` | A second genre (symphony or piano collection) | Its screen is enabled in the selector |
+| 2 | `naming` | Naming engine + opera conventions YAML + tag rules | `naming_cases.json` passes |
+| **Sectioner** | | | |
+| 3 | `export` | Work project (create, load, save), audio timeline, cuts from Audacity labels, export with ffmpeg + tags + cover, command line | An opera cut from Audacity labels, end to end from the command line |
+| 4 | `api` | Local API of the engine (`api.md`), audio overview and spectrogram tiles | The app's calls answered by the engine |
+| 5 | `app-opera` | Opera screen: tree, audio navigator (spectrogram), manual cuts, naming preview, tags, export dialog | Cutting an opera from the app alone |
+| 6 | `score-structure` | Task: table of contents, number headings and staff labels of the full score → acts, numbers, sections (no times yet) | ≥ 90 % of sections right on a reference opera |
+| 7 | `chroma-align` | Tasks: OMR of the full score (sounding pitch) + chroma + multiscale DTW → cut times; `boundary_snap` | Median cut error < 1 s on the reference operas |
+| 8 | `review` | Confidence in the tree, Scan tab with score following | Reviewing an opera's cuts in < 10 min |
+| **Lyrics** | | | |
+| 9 | `lrc` | Multilingual phrases → blocks → `.lrc` (done early in the engine) | `lrc_cases.json` passes |
+| 10 | `score-text` | Task: sung text under the vocal staves (also bilingual) | ≥ 90 % of lines right on a reference opera |
+| 11 | `lyrics-align` | Task: voice separation + transcription + text → timed phrases; lyrics editor in the app | Mean phrase error < 1 s |
+| 12 | `translate` | Optional translation task | Swappable, always marked `ai` |
+| 13 | `genres` | A second genre (symphony or piano collection) | Its screen is enabled in the selector |
 
 ## Open questions
 
 - Canonical form of keys (tonalities).
-- Suffixes: do recitatives carry `- Recitativo`? Do duets name their characters?
-- Which number does a secco recitative belong to (the previous or the next)?
 - Output format (MP3 and bitrate, or FLAC).
 - License.
 - LRC thresholds (300 ms / 50 ms) and the "name only in the first block of a solo" rule.
