@@ -1,0 +1,4 @@
+# caesura-opera analysis service. Needs a Python that PyTorch supports (3.12 or 3.13):
+#     py -3.12 -m venv .venv && source .venv/Scripts/activate && pip install -r requirements.txt
+# Each task adds its own packages in the phase that brings it (see docs/TODO.md).
+pytest>=8
