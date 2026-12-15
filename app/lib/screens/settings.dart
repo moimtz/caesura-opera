@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
 import '../core/i18n.dart';
+import '../core/pick.dart';
 import '../core/theme.dart';
 
 /// Settings: language, palette and mode (System / Light / Dark).
@@ -78,6 +79,28 @@ class SettingsScreen extends StatelessWidget {
                   onChanged: (id) => id == null ? null : s.setPalette(paletteById(id)),
                 ),
               ),
+              section(tr('Folders')),
+              for (final (key, title, help, value) in [
+                ('library_folder', tr('Music library'), tr('Its people (SURNAME, Name folders and tags) are the list of names to follow.'), s.libraryFolder),
+                ('export_folder', tr('Export destination'), tr('Where the export dialog starts (usually the library).'), s.exportFolder),
+                ('engine_folder', tr('Engine'), tr('The "engine" folder of caesura-opera. Empty: found next to the app.'), s.engineFolder),
+              ])
+                ListTile(
+                  key: ValueKey('settings-$key'),
+                  title: Text(title),
+                  subtitle: Text(value.isEmpty ? help : value),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (value.isNotEmpty)
+                      IconButton(tooltip: tr('Clear'), icon: const Icon(Icons.close, size: 16), onPressed: () => s.setFolder(key, '')),
+                    OutlinedButton(
+                      onPressed: () async {
+                        final d = await pickFolder(title: title);
+                        if (d != null) await s.setFolder(key, d);
+                      },
+                      child: Text(tr('Choose')),
+                    ),
+                  ]),
+                ),
               const SizedBox(height: 16),
               Center(
                 child: Text('caesura-opera v$kAppVersion',

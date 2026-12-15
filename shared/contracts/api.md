@@ -12,7 +12,11 @@ relayed to the analysis service (`analysis_tasks.md`); the app never calls that 
 - Times are seconds (float) on the work timeline, as in `project.schema.json`.
 - Errors: `{"error": "<code>", "message": "<English text>"}` with 400 (bad request), 404 (unknown id),
   409 (revision conflict) or 503 (the analysis service is not available). The app translates `<code>`.
-- A project is identified by the path of its folder (`<name>.caesura`), URL-encoded as `<project>`.
+- A project is opened (or created) once per engine run; the answer gives its `<id>` (12 hex characters, from the
+  folder's path), used in every other route. After the engine restarts, the app opens it again.
+
+The engine is started by the app when it is not running: `python -m caesura_engine serve --parent <app pid>`;
+with `--parent` it stops by itself when the app closes.
 
 ## Health
 
@@ -35,19 +39,49 @@ tags, and writes `project.json` with the starting values (`source: default` or `
  "libretto": null, "translations": [], "cover": "D:/Rips/cover.jpg"}
 ```
 
-**201** the project (as in `project.schema.json`).
+**201** `{"id": "<id>", "project": {...}}` (the project as in `project.schema.json`).
 
-### `GET /projects/<project>`
+### `POST /projects/open`
+
+`{"folder": "D:/Work/Don Giovanni.caesura"}` → **200** `{"id": "<id>", "project": {...}}`; **404** when the folder
+has no `project.json`.
+
+### `GET /projects/<id>`
 
 **200** the project.
 
-### `PUT /projects/<project>`
+### `PUT /projects/<id>`
 
 The whole project as edited by the app, with the `revision` it was read at. Every value the user changed must
 carry `source: manual`. **200** the saved project with its new `revision`; **409** when someone (an analysis
 result) saved in between: the app reloads and re-applies its change.
 
-### `POST /projects/<project>/import-text`
+### `POST /projects/<id>/edit`
+
+One edit of the cuts or fields, with the `revision` the app edited; the engine applies it (every value it sets
+gets `source: manual`), saves and answers with the new project. **400** `bad_edit` with a reason (the app shows
+it); **409** when the revision is old.
+
+| `op` | Fields | Effect |
+|---|---|---|
+| `start_manual` | | A project without sections gets one: the whole work, in act I |
+| `split` | `section`, `time` | Cuts the section at `time`; the second part is a new section of the same number |
+| `merge_next` | `section` | Joins the section with the next one of its act |
+| `move_cut` | `section`, `edge` (`start` \| `end`), `time` | Moves a cut; a neighbour touching it moves too |
+| `set_number` | `section`, `label` | Its number ('IV', 'Xb' or none); consecutive sections with the same label form one number |
+| `new_act` | `section` | This section and the next ones of its act start the next act |
+| `set_section` | `section`, `fields` | `kind`, `incipit`, `tempo_marking`, `title`, `characters` |
+| `set_work` | `fields` | `title`, `composer`; tags `album`, `artist`, `orchestra`, `genre` (empty = back to the suggestion); `naming`, `export` options |
+| `set_cast` | `cast` | The whole cast in order: `[{name, possessive?, lrc_label?}]` (ids are made from the names) |
+
+Sections are never shorter than half a second.
+
+### `POST /projects/<id>/labels`
+
+`{"path": "D:/Work/DG labels.txt"}`: replaces the sections with those of an Audacity label file (rules in
+`engine/caesura_engine/project/labels.py`). **200** the project.
+
+### `POST /projects/<id>/import-text`
 
 `{"path": "...txt", "role": "libretto" | "translation", "language": "es"}`: reads the text, aligns it with the
 phrases (one line per phrase, blank lines between sections) and stores it with `source: file`. **200** the
@@ -55,32 +89,30 @@ project.
 
 ## Audio views
 
-### `GET /projects/<project>/audio`
+Playback: the app plays the input files itself (same PC), one after the other, using their `offset`.
 
-The work's audio as one stream (`audio/wav` or the original format), with `Range` support, for playback.
-
-### `GET /projects/<project>/audio/overview`
+### `GET /projects/<id>/audio/overview`
 
 RMS energy of the whole work for the overview bar: `{"hop": 0.5, "rms": [0.01, 0.2, ...]}` (one value per `hop`
 seconds, 0–1).
 
-### `GET /projects/<project>/audio/tiles/<layer>/<zoom>/<index>.png`
+### `GET /projects/<id>/audio/tiles/<layer>/<zoom>/<index>.png`
 
 One image tile of a view of the audio, cached by the audio's hash.
 
-- `layer`: `spectrogram` (log-frequency, C1–C8), `waveform`, `chroma`, `voice` (spectrogram of the separated
-  voice, once `lyrics_align` ran).
+- `layer`: `spectrogram` (log-frequency, C1–C8) or `waveform`.
 - `zoom`: seconds per tile (`2`, `8`, `30`, `120`); `index`: tile number from the start of the work.
-- Each tile is 512 px wide; the height is fixed per layer.
+- Each tile is 512 px wide; the spectrogram is 168 rows (C1–C8, a quarter tone each), the waveform 128.
+- Planned: `chroma` and `voice` (spectrogram of the separated voice, after `lyrics_align`).
 
 ## Naming, tags and lyrics
 
-### `GET /projects/<project>/naming`
+### `GET /projects/<id>/naming`
 
 The final names of every section, in order: `[{"section": "<id>", "title": "...", "path": "...",
 "track": 11, "warnings": ["..."]}]`. Paths are relative to the export destination.
 
-### `GET /projects/<project>/tags/suggestions`
+### `GET /projects/<id>/tags/suggestions`
 
 `{"album": {"value": "...", "source": "...", "confidence": 0.9}, "artist": {...}, "composer": {...},
 "genre": {...}}`: suggestions for `WorkTags` (D17). Nothing is saved until the app sends the accepted values in
@@ -92,23 +124,24 @@ Names from the authority list (built from the library folder in the engine's set
 ["KARAJAN, Herbert von", ...], "proposal": "KARAJAN, Herbert von"}`. `proposal` is the `SURNAME, Name` form of
 `q` when it is not in the list.
 
-### `GET /projects/<project>/sections/<id>/lrc?languages=it,es`
+### `GET /projects/<id>/sections/<id>/lrc?languages=it,es`
 
 The section's `.lrc` text (`text/plain; charset=utf-8`), exactly as the export writes it (`lrc.md`).
 
 ## Export
 
-### `POST /projects/<project>/export`
+### `POST /projects/<id>/export`
 
-The `ExportOptions` of the schema plus `"dry_run": true | false`.
+`{"destination": "...", "options": {ExportOptions}, "dry_run": true | false, "decisions": {"<section>": "overwrite" | "skip"}}`.
 
 - With `dry_run`, nothing is written: **200** `{"files": [{"path": "...", "exists": true, "action": "ask"}],
   "warnings": [...]}` (the preview tree).
-- Without it: **202** `{"job": "<id>"}`; the files are written by a job (below).
+- Without it: **202** `{"job": "<id>"}`; the files are written by a job (below). Files that already exist need a
+  decision (or `if_exists` in the options), else **400** `files_exist`.
 
 ## Analyses and jobs
 
-### `POST /projects/<project>/analyze`
+### `POST /projects/<id>/analyze`
 
 `{"tasks": ["score_structure", "score_text", "chroma_align", "lyrics_align", "boundary_snap"]}`: queues the
 analyses in that order. The engine sends each one to the analysis service and merges its result into the

@@ -14,7 +14,7 @@ shared/
 │   └── naming_cases.json      names, tags, tracks and people taken from operas cut by hand
 └── data/
     ├── genres.json            the genres of the selector and which are active
-    └── conventions/           <genre>.<lang>.yaml: naming and tagging rules
+    └── conventions/           <genre>.<lang>.yaml: naming and tagging rules (opera.it.yaml)
 ```
 
 ## How the parts find it

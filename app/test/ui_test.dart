@@ -4,6 +4,7 @@ import 'package:caesura_opera/core/app_state.dart';
 import 'package:caesura_opera/core/i18n.dart';
 import 'package:caesura_opera/core/theme.dart';
 import 'package:caesura_opera/main.dart';
+import 'package:caesura_opera/screens/opera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -16,7 +17,10 @@ Future<AppState> pumpApp(WidgetTester tester, {required String lang, ThemeMode m
   SharedPreferences.setMockInitialValues({'ui_lang': lang, 'theme': mode.name});
   final state = AppState();
   await state.init();
-  await tester.pumpWidget(ChangeNotifierProvider.value(value: state, child: const CaesuraApp()));
+  await tester.pumpWidget(MultiProvider(providers: [
+    ChangeNotifierProvider.value(value: state),
+    Provider<OperaServices?>.value(value: const OperaServices(startEngine: false)),
+  ], child: const CaesuraApp()));
   return state;
 }
 
@@ -35,14 +39,12 @@ void main() {
           expect(find.text(tr('Coming soon')), findsNWidgets(4));
         });
 
-        testWidgets('opera screen: three panes 20 / 40 / 40', (tester) async {
+        testWidgets('opera screen without a project: New and Open', (tester) async {
           await pumpApp(tester, lang: lang, mode: mode);
           await tester.tap(find.byKey(const ValueKey('genre-opera')));
           await tester.pumpAndSettle();
-          final widths = [for (var i = 0; i < 3; i++) tester.getSize(find.byKey(ValueKey('pane-$i'))).width];
-          expect(widths[1], closeTo(widths[0] * 2, 2));
-          expect(widths[2], closeTo(widths[1], 1));
-          expect(find.text(tr('Score text').toUpperCase()), findsOneWidget);
+          expect(find.byKey(const ValueKey('new-project')), findsOneWidget);
+          expect(find.byKey(const ValueKey('open-project')), findsOneWidget);
         });
 
         testWidgets('settings screen draws', (tester) async {

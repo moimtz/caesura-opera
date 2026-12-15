@@ -15,10 +15,19 @@ class AppState extends ChangeNotifier {
   ThemeMode themeMode = ThemeMode.system;
   AppPalette palette = defaultPalette;
 
+  /// Folders: the engine (empty = found next to the app), the library (its people make the authority list
+  /// of names) and the usual export destination.
+  String engineFolder = '';
+  String libraryFolder = '';
+  String exportFolder = '';
+
   Future<void> init() async {
     final prefs = _prefs = await SharedPreferences.getInstance();
     themeMode = ThemeMode.values.firstWhere((m) => m.name == prefs.getString('theme'), orElse: () => ThemeMode.system);
     palette = paletteById(prefs.getString('palette'));
+    engineFolder = prefs.getString('engine_folder') ?? '';
+    libraryFolder = prefs.getString('library_folder') ?? '';
+    exportFolder = prefs.getString('export_folder') ?? '';
     // the first time, the system's language when the app has it, else English
     setUiLang(prefs.getString('ui_lang') ?? PlatformDispatcher.instance.locale.languageCode);
     notifyListeners();
@@ -34,6 +43,21 @@ class AppState extends ChangeNotifier {
     palette = p;
     notifyListeners();
     await _prefs?.setString('palette', p.id);
+  }
+
+  Future<void> setFolder(String key, String path) async {
+    switch (key) {
+      case 'engine_folder':
+        engineFolder = path;
+      case 'library_folder':
+        libraryFolder = path;
+      case 'export_folder':
+        exportFolder = path;
+      default:
+        throw ArgumentError(key);
+    }
+    notifyListeners();
+    await _prefs?.setString(key, path);
   }
 
   Future<void> setLanguage(String code) async {

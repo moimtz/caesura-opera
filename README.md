@@ -13,8 +13,9 @@ text, and exports:
 
 Nothing else is written to your library: the editing state lives in a separate work project.
 
-> **Status (December 2026, v0.1.0):** project skeleton. The three parts build and test, the app opens the
-> genre selector and the empty opera screen. See [Roadmap](#roadmap).
+> **Status (December 2026, v0.1.0, in progress):** the manual sectioner works: in the app, cut an opera while
+> listening (spectrogram, draggable cuts, shortcuts), name and tag its sections, and export them. Automatic cuts
+> from the full score come next. See [Roadmap](#roadmap).
 
 ---
 
@@ -108,19 +109,17 @@ cd ../app && flutter pub get && flutter test && flutter run -d windows
 
 ## Roadmap
 
-One branch per phase; details in [docs/TODO.md](docs/TODO.md).
+The sectioner first, then the lyrics; details in [docs/TODO.md](docs/TODO.md).
 
 | Phase | Branch | Deliverable |
 |---|---|---|
-| 0 | `main` | Skeleton, READMEs, CI |
-| 1 | `contracts` | Project schema, APIs, LRC rules and their cases |
-| 2 | `naming` | Naming engine, opera conventions, tag suggestions |
-| 3 | `lrc` | Multilingual phrases → blocks → `.lrc` |
-| 4 | `export` | Exporter and local API |
-| 5 | `app-opera` | The opera screen, manual mode, text editing, export |
-| 6 | `lyrics-align` | Voice separation + transcription + text → phrases |
-| 7 | `score-text` | OCR of the table of contents, headings, staff labels and sung text |
-| 8 | `chroma-align` | OMR of the full score + chromagrams + multiscale DTW |
-| 9 | `review` | Confidence in the tree, score following |
-| 10 | `translate` | Optional translation task |
-| 11 | `genres` | A second genre |
+| 0–2 | `main` | Skeleton, CI, contracts, naming engine |
+| 3 | `export` | Work project, cuts from Audacity labels, export with tags |
+| 4 | `api` | Local API of the engine |
+| 5 | `app-opera` | The opera screen: manual cuts, naming, tags, export |
+| 6 | `score-structure` | Structure from the full score |
+| 7 | `chroma-align` | Automatic cuts: OMR + chromagrams + multiscale DTW |
+| 8 | `review` | Confidence in the tree, score following |
+| 9–11 | `lyrics` | `.lrc` writer, sung text from the score, timed phrases |
+| 12 | `translate` | Optional translation task |
+| 13 | `genres` | A second genre |
