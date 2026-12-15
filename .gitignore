@@ -1,0 +1,43 @@
+# --- Local notes (folders and library of this PC): never upload ---
+PLANEACION.md
+CLAUDE.local.md
+*.local.md
+# one TODO.md per part (app/, engine/, analysis/, shared/); the public roadmap is docs/TODO.md
+TODO.md
+!docs/TODO.md
+
+# --- Audio and test data: commercial recordings never go to git ---
+data/
+*.mp3
+*.flac
+*.wav
+*.m4a
+*.ogg
+
+# --- Work projects and caches of the engine and the analysis service ---
+*.caesura/
+engine/cache/
+analysis/cache/
+analysis/models/
+logs/
+
+# --- Python ---
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+
+# --- Flutter / Dart ---
+.dart_tool/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+*.bak
