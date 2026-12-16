@@ -1,5 +1,7 @@
 """The page map on a synthetic page: systems, barlines, noteheads, and the role of each text."""
 
+import json
+
 import pymupdf
 import pytest
 
@@ -50,7 +52,7 @@ def test_the_map_of_a_page(page_pdf):
         w("me", 280, 212), w("der", 330, 212),  # the translation under it
         w("pp", 240, 272), w("dolce", 260, 272),  # expression under the violins
     ]
-    pm = layout.build(page_pdf, 0, DPI, words=words, label_ocr=False)
+    pm = layout.build(page_pdf, 0, DPI, words=words, label_ocr=False, band_ocr=False)
     assert [len(s.staves) for s in pm.systems] == [2, 1]
     assert [len(s.barlines) for s in pm.staves] == [3, 3, 3]
     assert len(pm.staves[0].noteheads) == 5 and pm.staves[1].noteheads == []
@@ -89,3 +91,68 @@ def test_a_tilted_scan_is_straightened(page_pdf, tmp_path):
     assert abs(abs(pages.tilt(path, 0)) - 0.8) <= 0.1
     assert len(pages.staves(path, 0)) == 3
     assert pages.tilt(page_pdf, 0) == 0.0
+
+
+def test_the_text_under_a_staff_is_split_in_lines():
+    """Two lines of small blocks (letters), with a slur above and a stem that hangs from the staff."""
+    import numpy as np
+
+    from caesura_analysis.score import lyrics
+
+    sp = 15
+    ink = np.zeros((100, 900), bool)
+    for x in range(100, 800, 20):
+        ink[30:44, x:x + 10] = True  # the original
+        ink[62:76, x:x + 10] = True  # the translation
+    ink[0:20, 50:53] = True  # a stem
+    ink[10:13, 300:500] = True  # the line of a melisma
+    clean = lyrics.letters(ink, sp)
+    assert not clean[0:20].any()
+    rows = lyrics.rows_of(clean, sp)
+    assert len(rows) == 2 and rows[0][0] < 37 < rows[0][1] and rows[1][0] < 69 < rows[1][1]
+
+
+def test_long_blanks_are_shortened_and_remembered():
+    import numpy as np
+
+    from caesura_analysis.score import lyrics
+
+    line = np.full((20, 1000), 255, np.uint8)
+    line[:, 100:120] = 0
+    line[:, 900:920] = 0
+    short, places = lyrics._squeeze(line, 30)
+    assert short.shape[1] < 120
+    new, old = places[1]
+    json.dumps(places)  # plain numbers: the map of a page is saved as JSON
+    assert old <= 900 < old + short.shape[1] - new
+
+
+def _staff(k, clef, key=0, instrument=None, braced=False, label=None):
+    s = layout.StaffMap(k, 0, 60, 0, 1000, clef=clef, key=key, braced=braced, instrument=instrument, label=label)
+    s.voice = instrument == "voice"
+    return s
+
+
+def test_a_system_without_labels_is_laid_along_the_last_named_one():
+    """Oboes and trumpets rest, so they are not printed: the others keep their names."""
+    named = [_staff(k, c, key, name, b, name) for k, (c, key, name, b) in enumerate([
+        ("G", -1, "flute", False), ("G", -1, "oboe", False), ("G", 1, "clarinet", False), ("F", -1, "bassoon", False),
+        ("G", 0, "horn", False), ("G", 0, "trumpet", False), ("G", -1, "violin", False), ("G", -1, "violin", True),
+        ("C", -1, "viola", False), ("F", -1, "voice", False), ("F", -1, "cello_bass", False)])]
+    now = [_staff(k, c, key, None, b) for k, (c, key, b) in enumerate([
+        ("G", 1, False), ("F", -1, False), ("G", -1, False), ("G", -1, True), ("C", -1, False), ("F", -1, False),
+        ("F", -1, False)])]
+    found = layout.match_staves(now, named, sung={5})
+    assert [o.instrument for o in found] == ["clarinet", "bassoon", "violin", "violin", "viola", "voice", "cello_bass"]
+
+
+def test_directions_and_marks_are_not_sung():
+    from caesura_analysis.score import lyrics
+
+    line = [w(t, 10, 10) for t in "© | Un dì, se ben (piano a Gilda) ram - men -".split()]
+    assert " ".join(x.text for x in lyrics.sung_words(line)) == "Un dì, se ben ram - men -"
+
+
+def test_a_spread_crescendo_is_not_sung():
+    assert layout._is_expression("Scen - - do") and layout._is_expression("cre - scen - do")
+    assert not layout._is_expression("scendi, o dolce")

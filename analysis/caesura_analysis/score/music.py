@@ -225,10 +225,12 @@ def number_sequence(texts: list[str]) -> list[int | None]:
         digits = re.sub(r"[iIlL!|]", "1", m.group(1)) if m else ""
         values: dict[int, float] = {}
         if digits.isdigit():
-            parts = {digits} | {digits[i:] for i in range(1, len(digits))} | {digits[:i] for i in range(1, len(digits))}
-            for part in parts:
+            # what is added is usually the sign of "N°", before the number: the last digits are the likelier ones
+            parts = [(digits, 1.0)] + [(digits[i:], 0.7) for i in range(1, len(digits))] \
+                + [(digits[:i], 0.55) for i in range(1, len(digits))]
+            for part, trust in parts:
                 if 0 < int(part) < 60:
-                    values[int(part)] = max(values.get(int(part), 0.0), 1.0 if part == digits else 0.6)
+                    values[int(part)] = max(values.get(int(part), 0.0), trust)
         options.append(list(values.items()))
     best: dict[tuple[int, int], tuple[float, tuple[int, int] | None]] = {}
     for i, choices in enumerate(options):

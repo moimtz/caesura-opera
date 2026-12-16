@@ -11,6 +11,7 @@ syllables sit under the notes of the staff above it.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from statistics import median
 
@@ -214,6 +215,9 @@ def _reads(row: list[Word]) -> bool:
 def _is_expression(text: str) -> bool:
     if re.match(r"^\W*(I{1,3}|[12])\W{0,2}\s*[Ss]ol[oaie]\b", text):
         return True  # "I. Solo": the first player alone
+    joined = re.sub(r"[^a-z]", "", fold(text))
+    if joined in ("scendo", "crescendo", "decrescendo", "creseen", "cre", "scen", "cres"):
+        return True  # "cre - - scen - - do", spread along the staff
     toks = _tokens(text)
     return bool(toks) and sum(t in EXPRESSIONS for t in toks) / len(toks) >= 0.5
 
@@ -244,9 +248,10 @@ def _under_notes(row: list[Word], staff: StaffMap) -> float:
 
 
 def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, notes: bool = True,
-          label_ocr: bool = True) -> PageMap:
+          label_ocr: bool = True, band_ocr: bool = True) -> PageMap:
     """The map of a page. Without `notes`, the symbols and noteheads are left out (faster). `label_ocr` reads the
-    labels of the staves again, enlarged and without their braces, instead of taking them from `words`."""
+    labels of the staves again, enlarged and without their braces, instead of taking them from `words`;
+    `band_ocr` reads the sung text again, staff by staff."""
     img = _load(pdf, page, dpi)
     dark = img < 140
     h, w = dark.shape
@@ -416,7 +421,53 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
                     item.role = "other"
         pm.texts.append(item)
     _understand_staves(pm)
+    if band_ocr:
+        _read_bands(pdf, pm, img)
+        _understand_staves(pm)
     return pm
+
+
+ORIGINAL, OTHERS = "ita", "ita+deu"  # languages for the OCR: the sung line, and the lines under it
+
+
+def _read_bands(pdf: str, pm: PageMap, img: np.ndarray) -> None:
+    """The sung text under each voice, read alone; it replaces what the whole page gave when it says more."""
+    from caesura_analysis.score import lyrics
+
+    for s in pm.staves:
+        if not s.voice:
+            continue
+        below = next((o.top for o in pm.staves if o.index == s.index + 1), None)
+        lines = []
+        for ln in lyrics.read(pdf, pm.page, pm.dpi, img, s, below, (ORIGINAL, OTHERS)):
+            ln.words = lyrics.sung_words(ln.words)
+            if not ln.words:
+                continue
+            text = ln.text.strip()
+            sure = median(w.conf for w in ln.words)
+            vowels = re.search(r"[aeiouàèéìòù]", text.lower())
+            if text.lstrip(" —–-|.")[:1] in tuple("({[") or _is_expression(text) or _is_tempo(text):
+                continue
+            if vowels and (_sung_look(text) or sure >= 60 and sum(c.isalpha() for c in text) >= 2):
+                lines.append(ln)
+        old = [t for t in pm.texts if t.staff == s.index and t.role in ("lyric", "translation")]
+        first = next((t for t in old if t.role == "lyric"), None)
+        letters = sum(c.isalpha() for c in first.text) if first else 0
+        if not lines or first and lyrics.worth(lines[0].words) < 0.75 * letters * first.conf / 100:
+            continue
+        for t in old:
+            pm.texts.remove(t)
+        top = lines[0].top
+        nth = 0
+        for ln in lines:
+            # lines side by side are parts of one; a line under the first is its translation
+            nth = nth if ln.top - top < s.spacing else nth + 1
+            top = max(top, ln.top) if ln.top - top >= s.spacing else top
+            box = (min(w.left for w in ln.words), min(w.top for w in ln.words),
+                   max(w.right for w in ln.words), max(w.bottom for w in ln.words))
+            pm.texts.append(TextItem(ln.text, box, "below_staff", "lyric" if nth == 0 else "translation", s.system,
+                                     s.index, round(float(median(w.conf for w in ln.words)), 1), language(ln.text),
+                                     round(_under_notes(ln.words, s), 2) if s.noteheads else None))
 
 
 def _label_words(pdf: str, page: int, dpi: int, img: np.ndarray, dark: np.ndarray, pm: PageMap) -> list[Word]:
@@ -506,11 +557,11 @@ def in_order(maps: list[PageMap]) -> None:
     from caesura_analysis.score import music
 
     playing = False
-    known: dict[tuple, list[StaffMap]] = {}
+    known: list[StaffMap] = []  # the last system whose staves were named
     last_page = None
     for pm in sorted(maps, key=lambda m: m.page):
         if last_page is not None and pm.page != last_page + 1:
-            playing = False
+            playing, known = False, []  # pages are missing: what came before says nothing of this one
         last_page = pm.page
         for t in sorted(pm.texts, key=lambda t: t.box[1]):
             if t.role == "heading":
@@ -523,14 +574,70 @@ def in_order(maps: list[PageMap]) -> None:
             _understand_staves(pm)
         for sy in pm.systems:
             ss = [pm.staves[i] for i in sy.staves]
-            shape = tuple(s.clef for s in ss)
-            if sum(bool(s.label) for s in ss) >= len(ss) / 2:
-                known[shape] = ss
-                known[(len(ss),)] = ss
+            named = sum(bool(s.label) and s.instrument != instruments.UNKNOWN for s in ss)
+            if named >= len(ss) / 2:
+                if named >= 2 or not known:
+                    known = ss
                 continue
-            same = known.get(shape) or known.get((len(ss),))
-            if same and sum(a.clef == b.clef for a, b in zip(ss, same)) >= 0.6 * len(ss):
-                for s, o in zip(ss, same):
-                    if not s.label:
-                        s.instrument, s.instrument_conf = o.instrument, round(o.instrument_conf * 0.9, 2)
-                        s.tuned_in, s.voice = s.tuned_in or o.tuned_in, o.voice
+            # a few letters may be a mark read badly: only a real line of text says that a staff sings
+            sung = {t.staff for t in pm.texts if t.role == "lyric" and sum(c.isalpha() for c in t.text) >= 8
+                    and t.conf >= 60}
+            for s, o in zip(ss, match_staves(ss, known, sung)):
+                if o is not None and not s.label:
+                    s.instrument, s.instrument_conf = o.instrument, round(o.instrument_conf * 0.9, 2)
+                    s.tuned_in, s.voice = s.tuned_in or o.tuned_in, o.voice
+            for t in pm.texts:
+                if t.role in ("lyric", "translation") and t.staff in sy.staves and not pm.staves[t.staff].voice \
+                        and pm.staves[t.staff].instrument != instruments.UNKNOWN:
+                    t.role = "other"
+
+
+def match_staves(staves: list[StaffMap], named: list[StaffMap], sung: set[int]) -> list[StaffMap | None]:
+    """Which staff of the last named system each staff of a system without labels is. The order never changes, but
+    the instruments that rest are left out, so it is the best way to lay one list along the other: by clef, by key
+    (a clarinet in B flat always has two flats less than the strings), by sung text and by braces."""
+    if not staves or not named:
+        return [None] * len(staves)
+    usual_a = Counter(s.key for s in staves).most_common(1)[0][0]
+    usual_b = Counter(o.key for o in named).most_common(1)[0][0]
+
+    def alike(s: StaffMap, o: StaffMap) -> float:
+        score = 0.0
+        if s.clef and o.clef:
+            score += 1.0 if s.clef == o.clef else -1.2
+        score += 0.6 if s.key - usual_a == o.key - usual_b else -0.2
+        score += 0.2 if s.braced == o.braced else -0.2
+        if s.index in sung:
+            score += 2.0 if o.voice else -2.0
+        if s.label and s.instrument not in (None, instruments.UNKNOWN):
+            score += 2.0 if s.instrument == o.instrument else -2.0
+        return score
+
+    n, m = len(staves), len(named)
+    best = [[0.0] * (m + 1) for _ in range(n + 1)]
+    move = [[""] * (m + 1) for _ in range(n + 1)]
+    for i in range(n + 1):
+        for j in range(m + 1):
+            if i == j == 0:
+                continue
+            options = []
+            if i and j:
+                options.append((best[i - 1][j - 1] + alike(staves[i - 1], named[j - 1]), "same"))
+            if j:
+                options.append((best[i][j - 1] - 0.15, "resting"))
+            if i:
+                options.append((best[i - 1][j] - 0.6, "new"))
+            best[i][j], move[i][j] = max(options)
+    out: list[StaffMap | None] = [None] * n
+    i, j = n, m
+    while i or j:
+        step = move[i][j]
+        if step == "same":
+            i, j = i - 1, j - 1
+            if alike(staves[i], named[j]) > 0:
+                out[i] = named[j]
+        elif step == "resting":
+            j -= 1
+        else:
+            i -= 1
+    return out if sum(o is not None for o in out) >= 0.6 * n else [None] * n
