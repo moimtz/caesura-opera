@@ -12,7 +12,7 @@ import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from caesura_analysis.score.pages import cache_dir, file_key, render
+from caesura_analysis.score.pages import cache_dir, file_key, mark, render
 
 _NO_WINDOW = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
@@ -63,7 +63,7 @@ def _parse(tsv: bytes) -> list[Word]:
 
 def words(pdf: str, page: int, langs: str = "ita+deu", dpi: int = 300, psm: int = 3) -> list[Word]:
     """The words of a page with their boxes (pixels at `dpi`)."""
-    out = cache_dir() / file_key(pdf) / f"p{page:04d}-{dpi}-{langs}-{psm}.json"
+    out = cache_dir() / file_key(pdf) / f"p{page:04d}-{dpi}-{langs}-{psm}{mark(pdf, page)}.json"
     if out.exists():
         return [Word(**w) for w in json.loads(out.read_text(encoding="utf-8"))]
     image = render(pdf, page, dpi)

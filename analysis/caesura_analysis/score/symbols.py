@@ -1,13 +1,13 @@
 """The musical symbols of a page, each one named and understood by what is around it.
 
 1. The staff lines are erased, following each line as it bends.
-2. The clef, at the left of a staff, is known by how it sits on the staff (a G clef goes beyond both outer lines, an
-   F clef hangs from the top line, a C clef fills the staff behind a thick bar).
+2. Clef, key and time are read in their own column (score/header.py); notes are sought after it.
 3. Loose shapes (accidentals, rests, dynamics, digits, fermatas) are compared with the same symbols drawn with a music
    font (Bravura): the nearest one gives the name, if it also has the right size.
 4. Noteheads are ovals one space high. Context decides: a filled head always has a stem at its side; a hollow one
-   with a stem is a half note and without it a whole note; strokes across a stem are a tremolo, not notes; a head
-   split by a ledger line is one head.
+   with a stem is a half note and without it a whole note; slanted strokes across a stem, or over a whole note, are a
+   tremolo; beams are set apart first, so their corners are not heads; a head split by a ledger line is one head;
+   and every head must look like the font's head of its kind.
 5. Barlines cross the whole system: a vertical line on one staff only is a stem.
 """
 
@@ -174,67 +174,11 @@ def _in_place(kind: str, box: tuple[int, int, int, int], s) -> bool:
     return True
 
 
-# ------------------------------------------------------------------------------------------------ clefs and keys
-
-def clef(clean: np.ndarray, s) -> tuple[str | None, int]:
-    """The clef of a staff ("G", "F", "C") and the x where it ends."""
-    sp = s.spacing
-    y0, y1 = max(0, int(s.top - 3 * sp)), min(clean.shape[0], int(s.bottom + 3 * sp))
-    # where the bracket and the line that open the system end, at this staff
-    first = max(0, int(s.left - 1.5 * sp))
-    full = first + np.flatnonzero(clean[s.top:s.bottom + 1, first:int(s.left + 3 * sp)].mean(axis=0) >= 0.9)
-    x0 = s.left
-    if len(full):
-        groups = np.split(full, np.flatnonzero(np.diff(full) > 0.5 * sp) + 1)
-        if groups[0][0] <= s.left + 1.2 * sp:
-            x0 = int(groups[0][-1]) + 2
-    region = clean[y0:y1, x0:int(x0 + 5.0 * sp)]
-    region = ndimage.binary_closing(region, structure=np.ones((3, 3)))
-    labels, _ = ndimage.label(region, structure=np.ones((3, 3)))
-    best = None
-    for k, sl in enumerate(ndimage.find_objects(labels), 1):
-        h, w = (sl[0].stop - sl[0].start) / sp, (sl[1].stop - sl[1].start) / sp
-        top = (y0 + sl[0].start - s.top) / sp  # 0 = first line, 4 = fifth line
-        bottom = (y0 + sl[0].stop - s.top) / sp
-        if h < 2.2 or w < 1.0 or top > 2.5 or bottom < 2.0:
-            continue
-        if best is None or sl[1].start < best[1].start:
-            best = (labels[sl] == k, sl[1], h, w, top, bottom)
-    if best is None:
-        return None, x0
-    shape, xs, h, w, top, bottom = best
-    end = x0 + xs.stop
-    if h >= 5.2 and top < -0.3:
-        return "G", end
-    bar = shape[:, :max(2, int(1.1 * sp))].mean(axis=0).max() if shape.size else 0.0
-    if bar > 0.85 and h >= 3.4:
-        return "C", end
-    if h <= 4.3 and top > -0.7 and bottom <= 4.0:
-        return "F", end
-    return None, end
-
-
-def key_signature(clean: np.ndarray, symbols: list[Symbol], s, after: int) -> tuple[int, int]:
-    """Sharps (positive) or flats (negative) after the clef, and the x where they end. The accidentals of a key stand
-    close together, often touching, so they are counted by the width of their group."""
-    sp = s.spacing
-    band = clean[max(0, int(s.top - sp)):int(s.bottom + sp), after:int(after + 12 * sp)]
-    ink = np.flatnonzero(band.any(axis=0))
-    ink = ink[ink > 0.1 * sp] if len(ink) else ink
-    if not len(ink) or ink[0] > 1.8 * sp:
-        return 0, after
-    gaps = np.flatnonzero(np.diff(ink) > 0.55 * sp)
-    last = ink[gaps[0]] if len(gaps) else ink[-1]
-    x0, x1 = after + int(ink[0]), after + int(last)
-    kinds = [q.kind for q in symbols if q.kind in ("flat", "sharp") and x0 - 3 <= q.box[0] <= x1]
-    if not kinds:
-        return 0, after
-    kind = max(set(kinds), key=kinds.count)
-    count = max(len(kinds), round((x1 - x0) / sp / (0.95 if kind == "flat" else 1.05)))
-    return (min(7, count) if kind == "sharp" else -min(7, count)), x1
-
-
 # ------------------------------------------------------------------------------------------------ notes
+
+LIKE_BLACK, LIKE_HOLLOW = 0.45, 0.5  # least likeness with the font's head
+LIKE_STROKES = 0.58  # and with its tremolo strokes
+
 
 def _oval(width: float, height: float) -> np.ndarray:
     a, b = width / 2, height / 2
@@ -312,6 +256,164 @@ def _ovals(solid: np.ndarray, sp: float) -> list[tuple[int, int, int, int]]:
     return found
 
 
+def beams(region: np.ndarray, sp: float, longest: float = 2.6) -> np.ndarray:
+    """The thick long strokes, flat or slanted, that join the stems. Each slope is tried by shearing the picture, at
+    half size, and keeping what is at least `longest` spaces long and a third of a space thick."""
+    h, w = region.shape
+    small = region[:h // 2 * 2, :w // 2 * 2].reshape(h // 2, 2, w // 2, 2).mean(axis=(1, 3)) >= 0.5
+    half = sp / 2
+    long, thick = max(3, int(longest * half)), max(2, int(round(0.32 * half)))
+    out = np.zeros_like(small)
+    xs = np.arange(small.shape[1])
+    pad = int(0.6 * long) + 2
+    for slope in (-0.5, -0.36, -0.24, -0.12, 0.0, 0.12, 0.24, 0.36, 0.5):
+        # each block of columns as long as a beam is sheared on its own, so the shift stays small
+        for phase in (0, long):
+            shift = np.round(((xs + phase) % (2 * long) - long) * slope).astype(int)
+            reach = int(np.abs(shift).max()) + pad
+            tall = np.zeros((small.shape[0] + 2 * reach, small.shape[1]), np.uint8)
+            rows = np.arange(small.shape[0])[:, None]
+            tall[rows + reach + shift[None, :], xs[None, :]] = small
+            kept = ndimage.minimum_filter1d(ndimage.minimum_filter1d(tall, long, axis=1), thick, axis=0)
+            kept = ndimage.maximum_filter1d(ndimage.maximum_filter1d(kept, long, axis=1, origin=-1 if long % 2 == 0 else 0),
+                                            thick, axis=0, origin=-1 if thick % 2 == 0 else 0)
+            out |= kept[rows + reach + shift[None, :], xs[None, :]] > 0
+    full = np.zeros_like(region)
+    full[:h // 2 * 2, :w // 2 * 2] = np.repeat(np.repeat(out, 2, axis=0), 2, axis=1)
+    return ndimage.binary_dilation(full, structure=np.ones((5, 3))) & region
+
+
+_STROKES = {1: 0xE220, 2: 0xE221, 3: 0xE222, 4: 0xE223}
+
+
+def _parallel(box: np.ndarray, count: int, sp: float) -> bool:
+    """Whether a picture is `count` thin slanted strokes with white between them (the heads of a chord are twice as
+    thick, and touch)."""
+    h, w = box.shape
+    xs = np.arange(w)
+    xs = xs[(np.abs(xs - w / 2) > 0.14 * sp) & (xs > 0.12 * w) & (xs < 0.88 * w)]  # not the stem, nor the tips
+    if not len(xs):
+        return False
+
+    def profile(slope: float) -> np.ndarray:
+        rows = np.arange(h)[:, None] - np.round((xs - w / 2) * slope).astype(int)[None, :]
+        inside = (rows >= 0) & (rows < h)
+        ink = np.where(inside, box[np.clip(rows, 0, h - 1), xs[None, :]], False)
+        return ink.sum(axis=1) / np.maximum(1, inside.sum(axis=1))
+
+    if count == 1 and profile(0.0).max() >= 0.75:
+        return False  # flat: a ledger line or a beam
+    for slope in (0.35, 0.45, 0.55, 0.65, 0.75, 0.85):
+        line = profile(slope)
+        dark = np.flatnonzero(line >= 0.6)
+        if not len(dark):
+            continue
+        strokes = np.split(dark, np.flatnonzero(np.diff(dark) > 1) + 1)
+        strokes = [g for g in strokes if len(g) >= 0.15 * sp]
+        gaps = [line[a[-1] + 1:b[0]].min() for a, b in zip(strokes, strokes[1:])]
+        if len(strokes) == count and all(len(g) <= 0.72 * sp for g in strokes) and all(g <= 0.5 for g in gaps):
+            return True
+    return False
+
+
+def tremolos(clean: np.ndarray, s, heads: list[Head], symbols: list[Symbol]) -> list[Symbol]:
+    """The slanted strokes of the tremolos, sought only where they can be: across the stem of a note, or above or
+    below a whole note."""
+    from caesura_analysis.score.header import _picture
+
+    sp = s.spacing
+    y0, y1 = max(0, int(s.top - 6 * sp)), min(clean.shape[0], int(s.bottom + 6 * sp))
+    region = clean[y0:y1, s.left:s.right + 1]
+    stems = _runs(region) >= 2.3 * sp
+    free = region & ~beams(region, sp)
+    for q in symbols:
+        if q.score >= 0.75 or q.kind in ("flat", "sharp", "natural"):
+            free[max(0, q.box[1] - y0):max(0, q.box[3] - y0), max(0, q.box[0] - s.left):max(0, q.box[2] - s.left)] = False
+    soft = ndimage.gaussian_filter(free.astype(np.float32), 0.08 * sp)
+    bare = free.copy()  # without the heads: one stroke alone is easily taken for a note of a chord
+    for n in heads:
+        x, y = n.x - s.left, n.y - y0
+        bare[max(0, int(y - 0.55 * sp)):int(y + 0.55 * sp), max(0, int(x - 0.8 * sp)):int(x + 0.8 * sp)] = False
+    bare_soft = ndimage.gaussian_filter(bare.astype(np.float32), 0.08 * sp)
+    found: list[Symbol] = []
+    for n in heads:
+        hx, hy = n.x - s.left, n.y - y0
+        if n.kind == "whole":
+            lines = [(hx, hy - int(5 * sp), hy - int(0.7 * sp)), (hx, hy + int(0.7 * sp), hy + int(5 * sp))]
+        else:
+            lines = []
+            for side in (-1, 1):
+                c0 = int(hx + side * 0.62 * sp - 0.3 * sp)
+                band = stems[max(0, int(hy - 5 * sp)):int(hy + 5 * sp), max(0, c0):c0 + int(0.6 * sp) + 1]
+                if band.any() and band.any(axis=1).sum() >= 2.3 * sp:
+                    x = max(0, c0) + int(np.argmax(band.sum(axis=0)))
+                    ys = max(0, int(hy - 5 * sp)) + np.flatnonzero(band.any(axis=1))
+                    up, down = hy - ys[0], ys[-1] - hy
+                    lines.append((x, int(ys[0]), int(hy - 0.5 * sp)) if up > down else (x, int(hy + 0.5 * sp), int(ys[-1])))
+            lines.append((hx, int(hy - 2.2 * sp), int(hy + 2.2 * sp)))  # or this "head" is itself a group of strokes
+        best = (0.0, 0, (0, 0, 0, 0))
+        for k, (x, a, b) in enumerate(lines):
+            itself = n.kind != "whole" and k == len(lines) - 1
+            for count, code in _STROKES.items():
+                if itself and count < 3:
+                    continue
+                for size in (round(sp * 0.95), round(sp * 1.1)):
+                    picture, _ = _picture((code,), max(6, int(size)))
+                    h, w = picture.shape
+                    if b - a < h * 0.75:
+                        continue
+                    left = int(x - w / 2 - 0.25 * sp)
+                    top, bottom = max(0, a - int(0.2 * sp)), min(soft.shape[0], b + int(0.2 * sp))
+                    piece = (soft if count > 2 else bare_soft)[top:bottom, max(0, left):left + w + int(0.5 * sp)]
+                    if piece.shape[0] < h or piece.shape[1] < w:
+                        continue
+                    windows = np.lib.stride_tricks.sliding_window_view(piece, (h, w))
+                    t = picture - picture.mean()
+                    mean = windows.mean(axis=(2, 3))
+                    power = np.sqrt(np.maximum((windows ** 2).sum(axis=(2, 3)) - mean ** 2 * h * w, 1e-6))
+                    score = np.einsum("ijkl,kl->ij", windows, t) / (power * np.linalg.norm(t) + 1e-6)
+                    i, j = np.unravel_index(int(np.argmax(score)), score.shape)
+                    # a single stroke looks like many things: it has to be clearer
+                    value = float(score[i, j]) - {1: 0.08, 2: 0.04}.get(count, 0.0)
+                    if value > best[0]:
+                        shape = free if count > 2 else bare
+                        c0 = max(0, left) + int(j)
+                        if not _parallel(shape[top + int(i):top + int(i) + h, c0:c0 + w], count, sp):
+                            continue
+                        row = bare[top + int(i):top + int(i) + h]
+                        arm = max(2, int(0.3 * sp))
+                        if count < 3 and not (row[:, max(0, x - 2 * arm):max(0, x - arm // 2)].any(axis=0).mean() > 0.7
+                                              and row[:, x + arm // 2:x + 2 * arm].any(axis=0).mean() > 0.7):
+                            continue  # it has to cross the stem: the short beam of a dotted figure does not
+                        x0, t0 = s.left + max(0, left) + int(j), y0 + top + int(i)
+                        best = (value, count, (x0, t0, x0 + w, t0 + h))
+        if best[0] >= LIKE_STROKES and not any(abs(q.cx - (best[2][0] + best[2][2]) / 2) < sp
+                                               and abs(q.cy - (best[2][1] + best[2][3]) / 2) < sp for q in found):
+            found.append(Symbol(f"tremolo_{best[1]}", best[2], round(best[0], 2)))
+    return found
+
+
+_HEADS = {"filled": 0xE0A4, "half": 0xE0A3, "whole": 0xE0A2}
+
+
+def _like_head(patch_of, x: float, y: float, kind: str, sp: float) -> float:
+    """Likeness of the picture around (x, y) with the font's head of a kind."""
+    from caesura_analysis.score.header import _picture
+
+    best = 0.0
+    for size in (int(round(sp * 0.95)), int(round(sp * 1.08))):
+        picture, _ = _picture((_HEADS[kind],), max(6, size))
+        h, w = picture.shape
+        t = picture - picture.mean()
+        reach = max(1, int(0.2 * sp))
+        piece = patch_of(int(y - h / 2) - reach, int(x - w / 2) - reach, h + 2 * reach, w + 2 * reach)
+        windows = np.lib.stride_tricks.sliding_window_view(piece, (h, w))
+        mean = windows.mean(axis=(2, 3))
+        power = np.sqrt(np.maximum((windows ** 2).sum(axis=(2, 3)) - mean ** 2 * h * w, 1e-6))
+        best = max(best, float((np.einsum("ijkl,kl->ij", windows, t) / (power * np.linalg.norm(t) + 1e-6)).max()))
+    return best
+
+
 def noteheads(clean: np.ndarray, dark: np.ndarray, s, symbols: list[Symbol], start: int, barlines=()) -> list[Head]:
     """The heads on a staff and its ledger lines, from `start` (after the clef and key)."""
     sp = s.spacing
@@ -324,8 +426,20 @@ def noteheads(clean: np.ndarray, dark: np.ndarray, s, symbols: list[Symbol], sta
             l, t, r, b = sym.box
             region[max(0, t - y0):max(0, b - y0), max(0, l - s.left):max(0, r - s.left)] = False
     stems = _runs(region) >= 2.3 * sp
+    region &= ~beams(region, sp)
     solid, holes = _fill_heads(region, dark[y0:y1, s.left:s.right + 1], sp)
     heads: list[Head] = []
+
+    # the heads as they look: hollow ones with their rim given back and their hole open
+    looks = ndimage.gaussian_filter((solid & ~holes).astype(np.float32), 0.08 * sp)
+
+    def patch_of(top: int, left: int, height: int, width: int) -> np.ndarray:
+        out = np.zeros((height, width), np.float32)
+        a, b = max(0, top), min(looks.shape[0], top + height)
+        c, d = max(0, left), min(looks.shape[1], left + width)
+        if b > a and d > c:
+            out[a - top:b - top, c - left:d - left] = looks[a:b, c:d]
+        return out
 
     with_heads = clean.copy()
     with_heads[y0:y1, s.left:s.right + 1] |= solid  # a ledger line can cross a hollow head
@@ -335,7 +449,8 @@ def noteheads(clean: np.ndarray, dark: np.ndarray, s, symbols: list[Symbol], sta
 
     for x0, x1, a, b in _ovals(region, sp):  # black ovals: notes only when a stem leaves from their side
         y = (a + b) // 2
-        if _stem(stems, x0, x1, y, sp) == "side" and allowed(x0, x1, y):
+        if _stem(stems, x0, x1, y, sp) == "side" and allowed(x0, x1, y) \
+                and _like_head(patch_of, (x0 + x1) / 2, y, "filled", sp) >= LIKE_BLACK:
             heads.append(Head(s.left + (x0 + x1) // 2, y0 + y, "filled"))
     filled = list(heads)
     for x0, x1, a, b in _ovals(solid, sp):  # ovals that only appear when the holes are filled
@@ -350,7 +465,7 @@ def noteheads(clean: np.ndarray, dark: np.ndarray, s, symbols: list[Symbol], sta
         if any(abs(s.left + x - o.x) < 1.6 * sp and abs(y0 + y - o.y) < 4.5 * sp for o in filled):
             continue
         kind = "half" if _stem(stems, x0, x1, y, sp) == "side" else "whole"
-        if kind == "half" or (x1 - x0) / sp >= 1.15:
+        if (kind == "half" or (x1 - x0) / sp >= 1.15) and _like_head(patch_of, x, y, kind, sp) >= LIKE_HOLLOW:
             heads.append(Head(s.left + x, y0 + y, kind))
     heads.sort(key=lambda q: (q.x, q.y))
     out: list[Head] = []

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-from caesura_analysis.score import symbols
+from caesura_analysis.score import header, symbols
 
 SP = 16  # pixels of a staff space
 
@@ -41,15 +41,35 @@ def page(marks, stems=(), ledgers=()):
 def read(*args, **kwargs):
     dark, s = page(*args, **kwargs)
     clean = symbols.erase_lines(dark, [s])
-    _, after = symbols.clef(clean, s)
+    after = header.read(clean, [s])[0].end
     loose = symbols.loose_symbols(clean, s)
     return symbols.noteheads(clean, dark, s, loose, after), loose, clean, s
 
 
-@pytest.mark.parametrize("code, pos, name", [(0xE050, 3, "G"), (0xE062, 1, "F"), (0xE05C, 2, "C")])
-def test_clefs(code, pos, name):
+CLEFS = {"G": (0xE050, 3), "F": (0xE062, 1), "C": (0xE05C, 2), "C4": (0xE05C, 1), "C1": (0xE05C, 4)}
+
+
+@pytest.mark.parametrize("name", list(CLEFS))
+def test_clefs(name):
+    code, pos = CLEFS[name]
     _, _, clean, s = read([(code, 56, pos)])
-    assert symbols.clef(clean, s)[0] == name
+    assert header.read(clean, [s])[0].clef == name
+
+
+@pytest.mark.parametrize("clef, key", [("G", -3), ("G", 4), ("F", -4), ("F", 2), ("C", -2), ("G", 0)])
+def test_the_column_of_clef_key_and_time(clef, key):
+    """Each accidental at its place, and then a common time."""
+    code, pos = CLEFS[clef]
+    order, sign = (header.FLATS, 0xE260) if key < 0 else (header.SHARPS, 0xE262)
+    marks = [(code, 56, pos)]
+    x = 110
+    for k in range(abs(key)):
+        marks.append((sign, x, order[k] + header.SHIFT[clef]))
+        x += 17
+    marks.append((0xE08A, x + 14, 2))
+    _, _, clean, s = read(marks)
+    found = header.read(clean, [s])[0]
+    assert (found.clef, found.key, found.time) == (clef, key, "C")
 
 
 def test_kinds_of_notes():
@@ -70,3 +90,26 @@ def test_what_is_not_a_note():
 def test_a_barline_is_shared_by_the_system():
     assert symbols.system_barlines([[200, 500, 900], [201, 350, 899], [199, 901]], SP) == [200, 900]
     assert symbols.system_barlines([[890, 900], [891, 901]], SP) == [890]  # a double bar is one
+
+
+def test_tremolos_are_on_stems_or_whole_notes():
+    marks = [(0xE050, 56, 3), (0xE0A2, 300, 1), (0xE222, 313, 3.4), (0xE0A4, 500, 3), (0xE222, 518, 1.2),
+             (0xE0A4, 700, 3), (0xE262, 660, 3), (0xE0A4, 860, 2), (0xE0A4, 860, 3)]
+    stems = [(518, 2.9, -1), (718, 2.9, -0.5), (878, 2.9, -1)]
+    dark, s = page(marks, stems)
+    clean = symbols.erase_lines(dark, [s])
+    loose = symbols.loose_symbols(clean, s)
+    heads = symbols.noteheads(clean, dark, s, loose, 110)
+    found = symbols.tremolos(clean, s, heads, loose)
+    assert [(q.kind, round(q.cx, -2)) for q in sorted(found, key=lambda q: q.cx)] == [("tremolo_3", 300), ("tremolo_3", 500)]
+
+
+def test_beams_are_not_heads():
+    """A dotted eighth and a sixteenth: the short second beam at the corner is not a note."""
+    dark, s = page([(0xE050, 56, 3), (0xE0A4, 300, 1), (0xE0A4, 380, 1)], [(301, 1.1, 5), (381, 1.1, 5)])
+    dark = dark.copy()
+    dark[s.top + 5 * SP - 8:s.top + 5 * SP, 300:383] = True
+    dark[s.top + 4 * SP - 4:s.top + 4 * SP + 4, 362:383] = True
+    clean = symbols.erase_lines(dark, [s])
+    heads = symbols.noteheads(clean, dark, s, [], 110)
+    assert [round(h.x, -1) for h in heads] == [310, 390]

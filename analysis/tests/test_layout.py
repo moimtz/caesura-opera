@@ -3,7 +3,7 @@
 import pymupdf
 import pytest
 
-from caesura_analysis.score import layout
+from caesura_analysis.score import layout, pages
 from caesura_analysis.score.ocr import Word
 
 DPI = 300
@@ -65,3 +65,27 @@ def test_the_map_of_a_page(page_pdf):
     assert translation.staff == 0
     assert roles["pp dolce"] == "expression"
     assert pm.staves[0].voice and not pm.staves[1].voice
+
+
+def test_notes_read_as_letters_are_not_directions():
+    """OCR makes words of accents and beams; a stage direction is language."""
+    assert not layout._reads([w(t, 10, 10) for t in "> > £ >".split()])
+    assert not layout._reads([w(t, 10, 10) for t in "£ ha dba 2 de".split()])
+    assert layout._reads([w(t, 10, 10) for t in "(Un gruppo di Dame e Cavalieri)".split()])
+
+
+def test_a_tilted_scan_is_straightened(page_pdf, tmp_path):
+    source = pymupdf.open(page_pdf)
+    leaning = pymupdf.open()
+    page = leaning.new_page(width=600, height=800)
+    picture = source[0].get_pixmap(dpi=200)
+    from PIL import Image
+
+    img = Image.frombytes("RGB", (picture.width, picture.height), picture.samples).rotate(0.8, fillcolor="white")
+    img.save(tmp_path / "leaning.png")
+    page.insert_image(page.rect, filename=str(tmp_path / "leaning.png"))
+    leaning.save(tmp_path / "leaning.pdf")
+    path = str(tmp_path / "leaning.pdf")
+    assert abs(abs(pages.tilt(path, 0)) - 0.8) <= 0.1
+    assert len(pages.staves(path, 0)) == 3
+    assert pages.tilt(page_pdf, 0) == 0.0

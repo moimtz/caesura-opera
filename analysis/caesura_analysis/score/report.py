@@ -8,9 +8,8 @@ import html
 import json
 from pathlib import Path
 
-import pymupdf
-
 from caesura_analysis import REPO_ROOT
+from caesura_analysis.score import pages
 from caesura_analysis.score.instruments import NAMES_ES
 from caesura_analysis.score.layout import PageMap, StaffMap
 
@@ -33,6 +32,8 @@ SYMBOL_NAMES = {
     "rest_eighth": "silencio de corchea", "rest_16th": "silencio de semicorchea", "rest_32nd": "silencio de fusa",
     "dynamic": "dinámica", "time": "compás", "fermata": "calderón", "accent": "acento", "trill": "trino",
     "clef_g": "clave de sol", "clef_f": "clave de fa", "clef_c": "clave de do", "flag": "corchete",
+    "tremolo_1": "trémolo (1 trazo)", "tremolo_2": "trémolo (2 trazos)", "tremolo_3": "trémolo (3 trazos)",
+    "tremolo_4": "trémolo (4 trazos)",
 }
 
 
@@ -40,8 +41,9 @@ def _plays(s: StaffMap) -> str:
     """What the app understands of a staff: 'trompa in Mib (clave de sol, 3 bemoles)'."""
     name = NAMES_ES.get(s.instrument or "unknown", s.instrument or "?")
     key = f", {abs(s.key)} {'sostenido' if s.key > 0 else 'bemol'}{'s' if s.key > 1 else 'es' if s.key < -1 else ''}" if s.key else ""
-    clef = {"G": "clave de sol", "F": "clave de fa", "C": "clave de do"}.get(s.clef or "", "clave ?")
-    return name + (f" {s.players}" if s.players else "") + (f" in {s.tuned_in}" if s.tuned_in else "") + f" ({clef}{key})"
+    clef = {"G": "clave de sol", "F": "clave de fa", "C": "clave de do (contralto)", "C4": "clave de do (tenor)",
+            "C1": "clave de do (soprano)"}.get(s.clef or "", "clave ?")
+    return name + (f" {s.players}" if s.players else "") + (f" in {s.tuned_in}" if s.tuned_in else "") + f" ({clef}{key}{', ' + s.time if s.time else ''})"
 
 
 def _svg(pm: PageMap, scale: float) -> str:
@@ -62,9 +64,13 @@ def _svg(pm: PageMap, scale: float) -> str:
         parts.append(f'<text x="{r(s.right + 8)}" y="{r((s.top + s.bottom) / 2 + 6)}" class="plays">{html.escape(_plays(s).split(" (")[0])}</text>')
         for x in s.barlines:
             parts.append(f'<line x1="{r(x)}" y1="{r(s.top)}" x2="{r(x)}" y2="{r(s.bottom)}" class="bar"/>')
+        if s.header_end:
+            parts.append(f'<rect x="{r(s.left)}" y="{r(s.top - s.spacing)}" width="{r(s.header_end - s.left)}" '
+                         f'height="{r(s.bottom - s.top + 2 * s.spacing)}" class="header"><title>'
+                         f'{html.escape(_plays(s))}</title></rect>')
         for q in s.symbols:
             l, t, rt, b = q.box
-            parts.append(f'<rect x="{r(l)}" y="{r(t)}" width="{r(rt - l)}" height="{r(b - t)}" class="symbol"><title>'
+            parts.append(f'<rect x="{r(l)}" y="{r(t)}" width="{r(rt - l)}" height="{r(b - t)}" class="symbol{" tremolo" if q.kind.startswith("tremolo") else ""}"><title>'
                          f'{SYMBOL_NAMES.get(q.kind, q.kind)} ({int(q.score * 100)} %)</title></rect>')
         for n in s.noteheads:
             parts.append(f'<circle cx="{r(n.x)}" cy="{r(n.y)}" r="{max(1.5, s.spacing * scale * 0.45):.1f}" class="head" '
@@ -82,9 +88,8 @@ def _svg(pm: PageMap, scale: float) -> str:
 def write(pdf: str, maps: list[PageMap], name: str, dpi: int = 90) -> Path:
     out = REPO_ROOT / "data" / "analysis" / name
     (out / "pages").mkdir(parents=True, exist_ok=True)
-    with pymupdf.open(pdf) as doc:
-        for pm in maps:
-            doc[pm.page].get_pixmap(dpi=dpi).save(out / "pages" / f"{pm.page + 1:04d}.png")
+    for pm in maps:
+        pages.picture(pdf, pm.page, dpi).save(out / "pages" / f"{pm.page + 1:04d}.png")
     legend = "".join(f'<span class="chip" style="border-color:{c};background:{c}22">{ROLE_NAMES[k]}</span>'
                      for k, c in ROLE_COLOURS.items())
     sections = []
@@ -134,6 +139,8 @@ nav a {{ margin-right: 6px; }}
 .bar {{ stroke: #e67e22; stroke-width: 1; }}
 .head {{ opacity: .6; }}
 .symbol {{ fill: #2471a310; stroke: #2471a3; stroke-width: .7; }}
+.symbol.tremolo {{ fill: #6c348340; stroke: #6c3483; stroke-width: 1.3; }}
+.header {{ fill: #f4d03f30; stroke: #b7950b; stroke-width: .7; }}
 .plays {{ font: 600 7px system-ui; fill: #1a5276; }}
 details {{ margin: 0 0 8px; }}
 .text {{ stroke-width: 1.2; }}
@@ -143,7 +150,7 @@ td, th {{ border-bottom: 1px solid #eee; padding: 2px 6px; text-align: left; ver
 </style></head><body>
 <h1>Cómo lee la app la partitura: {html.escape(name)}</h1>
 <p>Recuadro punteado: sistema · azul: pentagrama · verde: pentagrama de voz · naranja: barra de compás ·
-notas: rojo = negra o más breve, magenta = blanca, ámbar = redonda · recuadro azul fino: otro símbolo (silencio,
+notas: rojo = negra o más breve, magenta = blanca, ámbar = redonda · amarillo: columna de clave, armadura y compás · morado: trémolo · recuadro azul fino: otro símbolo (silencio,
 alteración, dinámica, calderón) · sobre cada pentagrama, lo que la app cree que toca · color del texto: su papel. Pasa el ratón sobre un recuadro para ver el detalle.</p>
 <p class="legend">{legend}</p>
 <nav>Páginas: {nav}</nav>

@@ -46,7 +46,7 @@ def test_language():
 
 
 def _reading(page, headings=(), tempos=(), lyrics=(), labels=()):
-    return PageReading(page, headings=list(headings), tempos=list(tempos), lyrics=list(lyrics), labels=list(labels))
+    return PageReading(page, staves=5, headings=list(headings), tempos=list(tempos), lyrics=list(lyrics), labels=list(labels))
 
 
 def test_structure_from_page_headings_without_a_table_of_contents():
@@ -74,10 +74,23 @@ def test_structure_from_page_headings_without_a_table_of_contents():
 
 def test_nobody_sings_in_a_prelude():
     """Until the next heading, what looks like sung text under an instrument is not."""
-    prelude = music.PageReading(0, headings=[(100, "Preludio")], tempos=[(-1, 120, "Andante sostenuto")],
+    prelude = music.PageReading(0, staves=5, headings=[(100, "Preludio")], tempos=[(-1, 120, "Andante sostenuto")],
                                 lyrics=[music.TextLine("la mi per che", 0, 300, "it")])
-    first = music.PageReading(1, headings=[(100, "N° 1. Introduzione")],
+    first = music.PageReading(1, staves=5, headings=[(100, "N° 1. Introduzione")],
                               lyrics=[music.TextLine("Della mia bella incognita", 0, 300, "it")])
     found = music.structure([prelude, first])
     assert [(x["kind"], x["incipit"]) for x in found][0] == ("prelude", "")
     assert found[-1]["incipit"].startswith("Della mia bella")
+
+
+def test_a_missed_number_does_not_hide_the_next_ones():
+    texts = ["N° 1. Duettino", "N°8. Coro", "N°9. Aria", "10. Cavatina.", "N°14. Duetto", "No! 3 duetto", "N°226. Aria", "N°27. Aria"]
+    assert music.number_sequence(texts) == [1, 8, 9, 10, 14, None, 26, 27]
+
+
+def test_the_table_of_contents_is_not_music():
+    """Headings on a page without staves make no sections."""
+    contents = PageReading(0, headings=[(10, "N° 1. Duettino"), (20, "N° 2. Aria")])
+    first = PageReading(1, headings=[(10, "N° 1. Duettino")], lyrics=[TextLine("Cinque dieci venti", 0, 50, "it")], staves=5)
+    found = music.structure([contents, first])
+    assert [(x["number"], x["pdf_page"]) for x in found] == [("I", 2)]

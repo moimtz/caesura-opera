@@ -160,6 +160,8 @@ def decide(staves: list[Evidence]) -> list[tuple[str, float]]:
                 score += 2.2 if capitals and top < 0.85 and letters != 2 else (0.8 if top < 0.45 else -1.0)
             else:
                 score -= 0.4
+            if ev.clef in ("C1", "C4") and not (ev.label and top >= 0.8):
+                score += 0.8  # old scores write sopranos and tenors in their own clefs
             return score - (0.6 if ev.braced else 0.0)
         if state == UNKNOWN:
             return 0.9 if ev.label else 0.35
@@ -167,8 +169,9 @@ def decide(staves: list[Evidence]) -> list[tuple[str, float]]:
             score += 4.0 * looks.get(state, 0.0) ** 2 - 1.0
         elif family[state] != "string":
             score -= 0.25  # only the strings can be told by clef and place alone
-        if ev.clef:
-            score += 0.45 if ev.clef == clefs[state][0] else (0.1 if ev.clef in clefs[state] else -1.2)
+        clef = (ev.clef or "")[:1]  # alto, tenor and soprano are all C clefs
+        if clef:
+            score += 0.45 if clef == clefs[state][0] else (0.1 if clef in clefs[state] else -1.2)
         return score - ((0.5 if top >= 0.85 else 2.0) if ev.sung else 0.0)
 
     def step(a: str, b: str, braced: bool, last: str) -> float:

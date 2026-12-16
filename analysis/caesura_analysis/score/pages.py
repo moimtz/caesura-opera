@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import pymupdf
+from PIL import Image
 
 
 def cache_dir() -> Path:
@@ -28,13 +29,50 @@ def file_key(pdf: str) -> str:
     return h.hexdigest()[:16]
 
 
+@lru_cache(maxsize=4096)
+def tilt(pdf: str, page: int) -> float:
+    """How many degrees a scanned page leans: the turn that makes its rows of ink sharpest. 0 when it is straight."""
+    out = cache_dir() / file_key(pdf) / f"p{page:04d}-tilt.txt"
+    if out.exists():
+        return float(out.read_text())
+    with pymupdf.open(pdf) as d:
+        pix = d[page].get_pixmap(dpi=100, colorspace=pymupdf.csGRAY)
+    dark = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width) < 150
+    ys, xs = np.nonzero(dark)
+    best, angle = 0.0, 0.0
+    if len(ys) > 500:
+        for degrees in np.arange(-2.0, 2.001, 0.05):
+            rows = np.round(ys + np.tan(np.deg2rad(degrees)) * (xs - pix.width / 2)).astype(int) + 80
+            profile = np.bincount(np.clip(rows, 0, pix.height + 160), minlength=pix.height + 161).astype(float)
+            sharp = float((np.diff(profile) ** 2).sum())
+            if sharp > best * (1.02 if abs(degrees) > abs(angle) else 1.0):
+                best, angle = sharp, float(degrees)
+    angle = round(angle, 2) if abs(angle) >= 0.09 else 0.0
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(str(angle))
+    return angle
+
+
+def mark(pdf: str, page: int) -> str:
+    """What tells the cached files of a straightened page from those of the page as scanned."""
+    return "-straight" if tilt(pdf, page) else ""
+
+
+def picture(pdf: str, page: int, dpi: int) -> Image.Image:
+    """A page (0-based) in greys, straightened."""
+    with pymupdf.open(pdf) as d:
+        pix = d[page].get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY)
+    img = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+    angle = tilt(pdf, page)
+    return img.rotate(-angle, resample=Image.BICUBIC, fillcolor=255) if angle else img
+
+
 def render(pdf: str, page: int, dpi: int = 300) -> Path:
-    """A page (0-based) as a grey PNG, cached."""
-    out = cache_dir() / file_key(pdf) / f"p{page:04d}-{dpi}.png"
+    """A page (0-based) as a grey PNG, straightened and cached."""
+    out = cache_dir() / file_key(pdf) / f"p{page:04d}-{dpi}{mark(pdf, page)}.png"
     if not out.exists():
         out.parent.mkdir(parents=True, exist_ok=True)
-        with pymupdf.open(pdf) as d:
-            d[page].get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY).save(out)
+        picture(pdf, page, dpi).save(out)
     return out
 
 
@@ -45,11 +83,8 @@ def page_count(pdf: str) -> int:
 
 def staff_rows(pdf: str, page: int) -> int:
     """How many pixel rows look like staff lines (long dark horizontal runs) at 60 dpi."""
-    with pymupdf.open(pdf) as d:
-        pix = d[page].get_pixmap(dpi=60, colorspace=pymupdf.csGRAY)
-    img = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width)
-    dark = img < 140
-    margin = pix.width // 10
+    dark = np.asarray(picture(pdf, page, 60)) < 140
+    margin = dark.shape[1] // 10
     return int(np.sum(dark[:, margin:-margin].mean(axis=1) > 0.55))
 
 
@@ -98,12 +133,11 @@ def _longest_span(filled: np.ndarray, gap: int) -> tuple[int, int] | None:
 
 def staves(pdf: str, page: int, dpi: int = 300) -> list[Staff]:
     """The staves of a page: groups of five long horizontal lines, top to bottom (coordinates at `dpi`)."""
-    with pymupdf.open(pdf) as d:
-        pix = d[page].get_pixmap(dpi=150, colorspace=pymupdf.csGRAY)
-    img = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width)
+    img = np.asarray(picture(pdf, page, 150))
+    height, width = img.shape
     dark = img < 150
     thin = dark & (_runs(dark) <= 4)  # what is as thin as a line: beams and noteheads do not count
-    margin = pix.width // 12
+    margin = width // 12
     either = thin.copy()
     either[:-1] |= thin[1:]  # a line a little tilted is spread over two rows
     row_fill = np.maximum(dark[:, margin:-margin].mean(axis=1), either[:, margin:-margin].mean(axis=1))
@@ -128,7 +162,7 @@ def staves(pdf: str, page: int, dpi: int = 300) -> list[Staff]:
         ys = [round(top + k * (bottom - top) / 4) for k in range(5)]
         near = np.stack([dark[max(0, y - 2):y + 3].any(axis=0) for y in ys])
         span = _longest_span(near.mean(axis=0) >= 0.8, gap=12)
-        if span and span[1] - span[0] > pix.width * 0.25:
+        if span and span[1] - span[0] > width * 0.25:
             found.append(Staff(int(top * scale), int(bottom * scale), int(span[0] * scale), int(span[1] * scale)))
     return found
 

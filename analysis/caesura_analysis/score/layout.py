@@ -18,7 +18,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from caesura_analysis.score import instruments, ocr, pages, symbols
+from caesura_analysis.score import header, instruments, ocr, pages, symbols
 from caesura_analysis.score.ocr import Word
 from caesura_analysis.score.toc import _NUMBER, _rows, fold, kind_of
 
@@ -49,7 +49,9 @@ class StaffMap:
     barlines: list[int] = field(default_factory=list)  # x of each barline
     noteheads: list[symbols.Head] = field(default_factory=list)
     symbols: list[symbols.Symbol] = field(default_factory=list)  # rests, accidentals, dynamics...
-    clef: str | None = None  # "G", "F" or "C"
+    clef: str | None = None  # "G", "F", "C" (alto), "C4" (tenor) or "C1" (soprano)
+    time: str | None = None  # "C", "3/4"... when printed at the start of the system
+    header_end: int = 0  # x where clef, key and time end
     key: int = 0  # sharps, or flats if negative
     label: str | None = None  # as printed at its left
     instrument: str | None = None  # id in shared/data/instruments.json, "voice" or "unknown"
@@ -132,6 +134,12 @@ def _barlines(dark: np.ndarray, s: StaffMap, clean: np.ndarray | None = None) ->
     return xs
 
 
+def _overlap(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> float:
+    """Share of box `a` that `b` covers."""
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    return w * h / max(1, (a[2] - a[0]) * (a[3] - a[1])) if w > 0 and h > 0 else 0.0
+
+
 def _joined(dark: np.ndarray, a: StaffMap, b: StaffMap, edges: list[int]) -> bool:
     """Two consecutive staves belong to one system when a vertical line joins them (bracket or barline). `edges`
     are the places where the staves of the page begin."""
@@ -190,6 +198,17 @@ def _is_tempo(text: str) -> bool:
     toks = _tokens(text)
     return bool(toks) and toks[0] in TEMPO_WORDS and toks[0] not in ("a", "più", "piu", "meno", "molto", "poco") \
         or bool(re.search(r"[♩♪]|=\s*\d{2,3}\b", text))
+
+
+def _reads(row: list[Word]) -> bool:
+    """Whether a row is language: OCR also makes "words" of accents, beams and notes ("> > >", "£ ha dba 2 de")."""
+    text = " ".join(w.text for w in row)
+    words = re.findall(r"[A-Za-zÀ-ÿß]{3,}", text)
+    good = [w for w in words if re.search(r"[aeiouyàèéìòùäöü]", w.lower()) and re.search(r"[^aeiouyàèéìòùäöü]", w.lower())]
+    letters = sum(c.isalpha() for c in text) / max(1, len(text.replace(" ", "")))
+    longest = max(map(len, good), default=0)
+    return longest >= (4 if len(row) >= 4 else 3) and letters >= 0.6 and sum(map(len, good)) >= 0.4 * sum(c.isalpha() for c in text) \
+        and median(w.conf for w in row) >= 45
 
 
 def _is_expression(text: str) -> bool:
@@ -256,12 +275,17 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
             x.left = max(x.left, sy.left - int(x.spacing))
         for a, b in zip(ss, ss[1:]):
             b.braced = _braced(dark, a, b, sy.left)
-    for s in staves:
-        s.clef, after = symbols.clef(clean, s)
-        if notes:
-            s.symbols = symbols.loose_symbols(clean, s)
-            s.key, after = symbols.key_signature(clean, s.symbols, s, after)
-            s.noteheads = symbols.noteheads(clean, dark, s, s.symbols, after, s.barlines)
+    for sy in systems:
+        ss = [staves[i] for i in sy.staves]
+        for s, head in zip(ss, header.read(clean, ss)):
+            s.clef, s.key, s.time, s.header_end = head.clef, head.key, head.time, head.end
+            if notes:
+                s.symbols = [q for q in symbols.loose_symbols(clean, s) if q.box[0] >= head.end - s.spacing]
+                heads = symbols.noteheads(clean, dark, s, s.symbols, head.end, s.barlines)
+                strokes = symbols.tremolos(clean, s, heads, s.symbols)
+                s.symbols = [q for q in s.symbols if not any(_overlap(q.box, t.box) > 0.3 for t in strokes)] + strokes
+                s.noteheads = [n for n in heads if not any(t.box[0] <= n.x <= t.box[2] and t.box[1] <= n.y <= t.box[3]
+                                                           for t in strokes)]
 
     pm = PageMap(page, w, h, dpi, staves=staves, systems=systems)
     ws = words if words is not None else ocr.words(pdf, page, langs="ita+deu", psm=11)
@@ -328,6 +352,10 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
         box = (min(x.left for x in row), min(x.top for x in row), max(x.right for x in row), max(x.bottom for x in row))
         cy = (box[1] + box[3]) / 2
         conf = float(median(x.conf for x in row))
+        if not _reads(row) and not _is_tempo(text) and not _is_expression(text) \
+                and not re.search(r"\d", text) and len(row) >= 2 and not _sung_look(text):
+            pm.texts.append(TextItem(text, box, "notation", "other", conf=round(conf, 1)))
+            continue
         tall = median(x.height for x in row) >= 1.25 * body
         item = TextItem(text, box, "other", "other", conf=round(conf, 1))
         if not systems or cy < systems[0].top - staves[0].spacing:
@@ -339,12 +367,12 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
                 item.role = "heading"
             elif _is_tempo(text):
                 item.role = "tempo"
-            elif text.lstrip(" —–-|")[:1] in tuple("({["):
+            elif text.lstrip(" —–-|")[:1] in tuple("({[") and _reads(row):
                 item.role = "direction"
             elif kind_of(text) and len(row) <= 5 and len(re.sub(r"[^A-Za-zÀ-ÿ]", "", text)) >= 3:
                 item.role = "heading"  # "BALLATA - Duca", "Recitativo" (a big mark alone is not a heading)
             else:
-                item.role = "direction" if len(row) >= 4 else "other"
+                item.role = "direction" if len(row) >= 4 and _reads(row) else "other"
             item.system = 0 if systems else None
         elif systems and cy > systems[-1].bottom + 4 * staves[-1].spacing:
             item.zone, item.role = "bottom", "other"
@@ -361,17 +389,17 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
                     item.role = "heading"
                 elif _is_tempo(text):
                     item.role = "tempo"
-                elif text.lstrip(" —–-|")[:1] in tuple("({["):
+                elif text.lstrip(" —–-|")[:1] in tuple("({[") and _reads(row):
                     item.role = "direction"
                 elif tall and kind_of(text):
                     item.role = "heading"
                 elif _is_expression(text):
                     item.role = "expression"
                 else:
-                    item.role = "direction" if len(row) >= 3 else "other"
+                    item.role = "direction" if len(row) >= 3 and _reads(row) else "other"
             else:
                 item.zone, item.system, item.staff = "below_staff", s.system, s.index
-                if text.lstrip(" —–-|")[:1] in tuple("({["):
+                if text.lstrip(" —–-|")[:1] in tuple("({[") and _reads(row):
                     item.role = "direction"
                 elif _is_tempo(text) and len(row) <= 6:
                     item.role = "tempo"
@@ -407,7 +435,7 @@ def _label_words(pdf: str, page: int, dpi: int, img: np.ndarray, dark: np.ndarra
                 piece[sl][shapes[sl] == k] = 255
         if not (piece < 140).any():
             continue
-        cache = pages.cache_dir() / pages.file_key(pdf) / f"p{page:04d}-{dpi}-labels-{sy.index}-{y0}-{x1}.json"
+        cache = pages.cache_dir() / pages.file_key(pdf) / f"p{page:04d}-{dpi}-labels-{sy.index}-{y0}-{x1}{pages.mark(pdf, page)}.json"
         out += ocr.read_image(Image.fromarray(np.pad(piece, 20, constant_values=255)), scale=2.0,
                               offset=(-20, y0 - 20), cache=cache)
         for i in sy.staves:  # a short label ("D.", "Ott.") that was passed over is read alone
@@ -421,7 +449,7 @@ def _label_words(pdf: str, page: int, dpi: int, img: np.ndarray, dark: np.ndarra
                 continue
             x, y = int(cols[0]), max(0, a) + int(rows[0])
             small = strip[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
-            cache = pages.cache_dir() / pages.file_key(pdf) / f"p{page:04d}-{dpi}-label-{s.top}-{x}.json"
+            cache = pages.cache_dir() / pages.file_key(pdf) / f"p{page:04d}-{dpi}-label-{s.top}-{x}{pages.mark(pdf, page)}.json"
             found = ocr.read_image(Image.fromarray(np.pad(small, 30, constant_values=255)), psm=6, scale=2.0,
                                    offset=(x - 30, y0 + y - 30), cache=cache)
             if found:

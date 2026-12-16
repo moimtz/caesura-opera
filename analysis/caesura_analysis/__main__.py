@@ -67,15 +67,13 @@ def main(argv: list[str] | None = None) -> int:
 
         print(json.dumps(audio_cuts({"files": reference.load(args.reference)["files"]}), indent=1))
     elif args.command == "map":
-        from caesura_analysis.score import layout, ocr, report
+        from caesura_analysis.score import music, report
 
         chosen: list[int] = []
         for part in args.pages.split(","):
             a, _, b = part.partition("-")
             chosen += list(range(int(a) - 1, int(b or a)))
-        words = ocr.words_many(str(args.pdf), chosen, langs="ita+deu", psm=11)
-        maps = [layout.build(str(args.pdf), p, words=words[p]) for p in chosen]
-        layout.in_order(maps)
+        maps = music.map_pages(str(args.pdf), chosen, notes=True)
         print(report.write(str(args.pdf), maps, args.pdf.stem))
     elif args.command == "structure":
         from caesura_analysis.score import structure

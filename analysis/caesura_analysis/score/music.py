@@ -121,23 +121,27 @@ def reading_of(pm) -> PageReading:
     return reading
 
 
-def _map_page(job: tuple[str, int]):
+def _map_page(job: tuple[str, int, bool]):
     from caesura_analysis.score import layout
 
-    return layout.build(job[0], job[1], notes=False)
+    return layout.build(job[0], job[1], notes=job[2])
 
 
-def read_score(pdf: str, chosen: list[int], workers: int | None = None) -> list[PageReading]:
-    """Many pages, mapped in parallel and then understood in order (see layout.in_order)."""
+def map_pages(pdf: str, chosen: list[int], notes: bool = False, workers: int | None = None) -> list:
+    """The maps of many pages, made in parallel and then understood in order (see layout.in_order)."""
     import os
     from concurrent.futures import ProcessPoolExecutor
 
     from caesura_analysis.score import layout
 
     with ProcessPoolExecutor(workers or max(1, (os.cpu_count() or 2) - 1)) as pool:
-        maps = list(pool.map(_map_page, [(pdf, p) for p in chosen], chunksize=4))
+        maps = list(pool.map(_map_page, [(pdf, p, notes) for p in chosen], chunksize=1 if notes else 4))
     layout.in_order(maps)
-    return [reading_of(m) for m in maps]
+    return maps
+
+
+def read_score(pdf: str, chosen: list[int], workers: int | None = None) -> list[PageReading]:
+    return [reading_of(m) for m in map_pages(pdf, chosen, workers=workers)]
 
 
 def label_of(reading: PageReading, staff: int) -> str | None:
@@ -164,7 +168,7 @@ def events(readings: list[PageReading]) -> list[Event]:
             low = fold(text)
             if re.match(r"^(atto|act|akt)\b", low):
                 out.append(Event(r.page, y, "act", text))
-            elif _NUMBER.match(text):
+            elif _NUMBER.match(text) or _number_of(text):
                 out.append(Event(r.page, y, "number", text))
             elif kind_of(text):
                 out.append(Event(r.page, y, "section", text))
@@ -203,36 +207,75 @@ def first_lyrics(readings: list[PageReading], start: tuple[int, int], end: tuple
     return "", None
 
 
+_BARE_NUMBER = re.compile(r"^\s*(\d{1,2})\s*[.°º]\s*(?=[A-ZÀ-Ý])")  # "10. Cavatina", its "N°" lost
+
+
+def _number_of(text: str) -> re.Match | None:
+    m = _NUMBER.match(text) or _BARE_NUMBER.match(text)
+    return m if m and kind_of(text[m.end():]) else None
+
+
+def number_sequence(texts: list[str]) -> list[int | None]:
+    """The value of each number heading, or None when it is not believed. All are decided together: the longest rising
+    sequence, with as few gaps as possible, so a number that was missed or misread does not hide the next ones.
+    OCR may add a digit: "N°226" can be 26, and "N°411" 11."""
+    options: list[list[tuple[int, float]]] = []
+    for text in texts:
+        m = _number_of(text)
+        digits = re.sub(r"[iIlL!|]", "1", m.group(1)) if m else ""
+        values: dict[int, float] = {}
+        if digits.isdigit():
+            parts = {digits} | {digits[i:] for i in range(1, len(digits))} | {digits[:i] for i in range(1, len(digits))}
+            for part in parts:
+                if 0 < int(part) < 60:
+                    values[int(part)] = max(values.get(int(part), 0.0), 1.0 if part == digits else 0.6)
+        options.append(list(values.items()))
+    best: dict[tuple[int, int], tuple[float, tuple[int, int] | None]] = {}
+    for i, choices in enumerate(options):
+        for value, trust in choices:
+            score, before = trust - 0.04 * (value - 1), None
+            for (j, earlier), (total, _) in best.items():
+                if j < i and earlier <= value:  # the same number again: "N° 8 b"
+                    gain = trust - 0.04 * max(0, value - earlier - 1) - (0.3 if earlier == value else 0.0)
+                    if total + gain > score:
+                        score, before = total + gain, (j, earlier)
+            best[(i, value)] = (score, before)
+    out: list[int | None] = [None] * len(texts)
+    at = max(best, key=lambda k: best[k][0], default=None)
+    while at is not None:
+        out[at[0]] = at[1]
+        at = best[at][1]
+    return out
+
+
 def structure(readings: list[PageReading], language_wanted: str = "it") -> list[dict]:
     """Sections of the work from the events of the pages: a number heading starts a number; a kind heading
     ("BALLATA", "Recitativo") or a new tempo inside a number starts a section."""
     readings = sorted(readings, key=lambda r: r.page)
+    first_music = next((r.page for r in readings if r.staves), 0)
+    # a table of contents has headings too, but no staves; an act may have a title page of its own
+    readings = [r if r.staves else PageReading(r.page, headings=[h for h in r.headings if r.page > first_music and
+                                                                 re.match(r"^(atto|act|akt)\b", fold(h[1]))])
+                for r in readings]
     out: list[dict] = []
     act, number, number_kind = 1, None, None
-    last_value = 0
-    instrumental = False
     evs = events(readings)
+    evs_numbers = [e for e in evs if e.kind == "number"]
+    values = dict(zip([id(e) for e in evs_numbers], number_sequence([e.text for e in evs_numbers])))
+    instrumental = False
     for k, e in enumerate(evs):
         nxt = (evs[k + 1].page, evs[k + 1].y) if k + 1 < len(evs) else None
         if e.kind == "act":
             m = re.search(r"(primo|secondo|terzo|quarto|[ivx]+|\d)", fold(e.text))
             act = _ACT_WORDS.get(m.group(1), act + 1) if m else act + 1
             continue
-        if number is None and e.kind != "number" and last_value == 0 and out:
-            pass
         if e.kind == "number":
-            m = _NUMBER.match(e.text)
-            digits = re.sub(r"[iIlL!|]", "1", m.group(1))
-            if not digits.isdigit():
+            value = values.get(id(e))
+            if value is None:
                 continue
-            from caesura_analysis.score.toc import _expected_number
-
-            value = _expected_number(digits, last_value)
-            # only the next number (or the same one again, with a letter) is believed: "No!" in the sung text is not
-            if value not in (last_value + 1, last_value + 2) or not kind_of(e.text[m.end():]):
-                continue
-            last_value = value
-            number = roman(value) + (m.group(2) or "").lower()
+            m = _number_of(e.text)
+            letter = m.group(2) if m.re is _NUMBER else None
+            number = roman(value) + (letter or "").lower()
             rest = e.text[m.end():]
             number_kind = kind_of(rest)
             kind = number_kind if number_kind not in ("introduzione", "finale") else "movement"
