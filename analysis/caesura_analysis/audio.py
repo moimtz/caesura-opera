@@ -54,11 +54,20 @@ def decode_file(path: str, rate: int, start: float = 0.0, duration: float | None
 
 
 def stream(files: list[dict], rate: int, chunk_seconds: float = 120.0) -> Iterator[np.ndarray]:
-    """The work timeline (the files one after the other) as mono float32 chunks of about `chunk_seconds`."""
+    """The work timeline (the files one after the other) as mono float32 chunks of about `chunk_seconds`.
+
+    Each file takes exactly its declared duration: an MP3 decodes a few hundredths shorter than its header says, and
+    over the tracks of an opera the clock would run seconds late."""
+    due = given = 0
     for f in files:
         duration = float(f["duration"])
+        begun = due / rate
         t = 0.0
         while t < duration - 1e-6:
             length = min(chunk_seconds, duration - t)
-            yield decode_file(f["path"], rate, t, length)
             t += length
+            wanted = int(round((begun + t) * rate)) - given
+            x = decode_file(f["path"], rate, t - length, length)[:wanted]
+            yield np.pad(x, (0, wanted - len(x))) if len(x) < wanted else x
+            given += wanted
+        due = int(round((begun + duration) * rate))

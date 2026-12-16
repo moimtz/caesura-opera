@@ -107,6 +107,19 @@ Score–audio synchronisation (chromagrams + multiscale DTW) over the whole work
 
 `anchors` are optional cuts already fixed by the user (`source: manual`), which the alignment must respect.
 
+### `template_cuts`
+
+The sections of a recording already cut, found in another recording of the same work (audio to audio; no score).
+What exists in only one of them (applause, a number left out) is skipped.
+
+| Payload | Result |
+|---|---|
+| `{"template": {"files": [...], "sections": [{"title": "...", "start": 0.0, "end": 61.2}]}, "files": [{"path": "...", "duration": 10822.3}]}` | `{"sections": [{"title": "...", "found": true, "start": 3.1, "end": 70.4, "confidence": 0.93, "share": 0.97}], "extra": [{"start": 668.0, "end": 689.0}], "shift": 0}` |
+
+`share`: how much of the section sounds in the new recording (under 0.3 it is not found). Confidence under 0.4 should
+be looked at. `extra`: long stretches of the new recording with no place in the template. `shift`: semitones the new recording was
+moved to match it.
+
 ### `lyrics_align`
 
 Voice separation, transcription with word timings and fuzzy matching with the known text.

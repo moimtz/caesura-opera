@@ -6,6 +6,8 @@
     train [references...]          audio cuts: train on the references and keep the model (user data)
     adaptive [references...]       audio cuts as if the user had confirmed the first 30 % of each opera
     cuts <reference>               audio cuts proposed for a reference's audio (JSON on stdout)
+    template <reference> <audio...> [--out labels.txt]   the sections of a recording already cut, found in another one
+                                   (several files are one after the other); Audacity labels, to import in the app
     structure <score.pdf> [--reference <ref.json>]   the structure read from a full score (and how it matches)
     map <score.pdf> [--pages 1-12,84]                how the app reads the pages: data/analysis/<score>/report.html
 """
@@ -29,6 +31,10 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("crossval", "train", "adaptive"):
         p = sub.add_parser(name)
         p.add_argument("references", type=Path, nargs="*", help="default: every file in data/reference")
+    te = sub.add_parser("template")
+    te.add_argument("reference", type=Path)
+    te.add_argument("audio", type=Path, nargs="+")
+    te.add_argument("--out", type=Path)
     st = sub.add_parser("structure")
     st.add_argument("pdf", type=Path)
     st.add_argument("--reference", type=Path)
@@ -62,6 +68,8 @@ def main(argv: list[str] | None = None) -> int:
             model = audio_train.train(refs)
             model.save(audio_train.model_path())
             print(f"model trained on {', '.join(model.trained_on)} -> {audio_train.model_path()} (threshold {model.threshold:.2f})")
+    elif args.command == "template":
+        _template(args)
     elif args.command == "cuts":
         from caesura_analysis.tasks.audio_cuts import run as audio_cuts
 
@@ -92,6 +100,33 @@ def main(argv: list[str] | None = None) -> int:
         for key, value in metrics.evaluate(reference.cuts(r), [float(c) for c in proposed]).items():
             print(f"{key:<16} {value:.3f}" if isinstance(value, float) else f"{key:<16} {value}")
     return 0
+
+
+def _template(args: argparse.Namespace) -> None:
+    from caesura_analysis import REPO_ROOT
+    from caesura_analysis.audio import probe
+    from caesura_analysis.evaluation import reference
+    from caesura_analysis.tasks.template_cuts import run
+    from caesura_analysis.tasks.template_cuts.transfer import DOUBT
+
+    files = [{"path": str(p), "duration": probe(p).duration} for p in args.audio]
+    result = run({"template": reference.load(args.reference), "files": files})
+    found = [s for s in result["sections"] if s["found"]]
+    for s in result["sections"]:
+        if s["found"]:
+            minutes, seconds = divmod(s["start"], 60)
+            doubt = "  ?" if s["confidence"] < DOUBT else ""
+            print(f"{int(minutes):>4}:{seconds:05.2f}  {s['confidence']:.2f}{doubt:<3} {s['title']}")
+        else:
+            print(f"{'not found':>10}        {s['title']}")
+    for e in result["extra"]:
+        print(f"not in the template: {e['start'] / 60:.1f}-{e['end'] / 60:.1f} min")
+    print(f"{len(found)} of {len(result['sections'])} sections; pitch moved by {result['shift']} semitones")
+    out = args.out or REPO_ROOT / "data" / "template" / f"{args.audio[0].stem}.txt"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("".join(f"{s['start']:.6f}\t{s['end']:.6f}\t{s['title']}\n" for s in found), encoding="utf-8")
+    out.with_suffix(".json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(out)
 
 
 if __name__ == "__main__":

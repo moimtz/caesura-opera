@@ -17,7 +17,7 @@ from caesura_analysis.audio import stream
 RATE = 8000
 HOP = 0.05  # seconds between frames
 N_FFT = 1024
-VERSION = 1  # raise when the features change, so old caches are not used
+VERSION = 2  # raise when the features change, so old caches are not used
 
 
 @dataclass
