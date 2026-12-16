@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
-from caesura_engine import __version__
+from caesura_engine import __version__, analysis
 from caesura_engine.api.jobs import Jobs
 from caesura_engine.audio import ToolMissing, tool, total_duration
 from caesura_engine.export import ExportError, make_plan, run, suggested_tags
@@ -85,7 +85,7 @@ def create_app() -> FastAPI:
             ffmpeg = True
         except ToolMissing:
             ffmpeg = False
-        return {"version": __version__, "ffmpeg": ffmpeg, "analysis": {"reachable": False, "tasks": []}}
+        return {"version": __version__, "ffmpeg": ffmpeg, "analysis": {"installed": analysis.python() is not None}}
 
     def index_of(library: str | None) -> dict[str, list[str]]:
         if not library or not Path(library).is_dir():
@@ -253,6 +253,32 @@ def create_app() -> FastAPI:
         cover = cover_file(path_of(pid))
         job = jobs.start("export", lambda j: run(project, plan, decisions, progress=j.report, cover_image=cover))
         return JSONResponse({"job": job.id}, status_code=202)
+
+    # ------------------------------------------------------------------ automatic cuts
+    @app.post("/projects/{pid}/auto", status_code=202)
+    def automatic_cuts(pid: str, body: dict[str, Any] = Body(default={})) -> dict[str, Any]:
+        """Cuts and names the work from its audio and its full score (a job). `score`: a PDF to add to the project."""
+        project = read(pid)
+        if any(j.kind == "auto" and j.status in ("queued", "running") for j in jobs.all()):
+            raise _error(409, "busy", "there are automatic cuts under way already")
+        if analysis.has_manual_cuts(project) and not body.get("replace"):
+            raise _error(400, "has_cuts", "the project has cuts made by hand: they would be replaced")
+        if body.get("score"):
+            try:
+                analysis.set_score(project, Path(body["score"]))
+            except analysis.AnalysisError as e:
+                raise _error(400, "bad_input", str(e)) from e
+            project = write(pid, project, project["revision"])
+
+        def work(job) -> dict[str, Any]:
+            result = analysis.analyse(project, job)
+            current = read(pid)  # its names and tags may have changed meanwhile
+            analysis.put_result(current, result)
+            saved = write(pid, current, current["revision"])
+            return {"sections": sum(len(n["sections"]) for a in saved["acts"] for n in a["numbers"]),
+                    "used_score": bool(result.get("used_score"))}
+
+        return {"job": jobs.start("auto", work).id}
 
     @app.get("/jobs/{job_id}")
     def get_job(job_id: str) -> dict[str, Any]:

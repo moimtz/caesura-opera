@@ -134,6 +134,14 @@ class OperaController extends ChangeNotifier {
         await _load(id, json, body['path'] as String);
       });
 
+  /// Reads the project again after the engine has changed it (automatic cuts).
+  Future<void> reload() => _guard(() async {
+        final (_, json) = await engine.openProject(path!);
+        project = ProjectView(json);
+        selectedId = project!.sections.firstOrNull?.id;
+        await _refreshNames();
+      });
+
   void close() {
     unawaited(player.pause());
     projectId = path = selectedId = null;

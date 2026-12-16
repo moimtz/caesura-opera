@@ -39,10 +39,10 @@ class Model:
              "features": self.features}, indent=1), encoding="utf-8")
 
     @staticmethod
-    def load(path: Path) -> "Model":
+    def load(path: Path, names: list[str] | None = None) -> "Model":
         with open(path, "rb") as f:
             model = pickle.load(f)
-        if model.features != FEATURE_NAMES:
+        if model.features != (names or FEATURE_NAMES):
             raise ValueError("the model was trained with other features: train it again")
         return model
 

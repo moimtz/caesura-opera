@@ -1,0 +1,129 @@
+"""Cuts with the score: following a recording, the places to cut, their names, and the table of contents."""
+
+import numpy as np
+import pytest
+
+from caesura_analysis.score.layout import PageMap, StaffMap, SystemMap, TextItem
+from caesura_analysis.score.pitches import Bar
+from caesura_analysis.tasks.score_cuts import assemble, chooser, contents, events, follow, places
+from caesura_analysis.tasks.score_cuts.join import bar_times
+
+
+def _bars(count, seed=1):
+    rng = np.random.default_rng(seed)
+    return [Bar(k // 8, 0, 0, 100, 0, [(0.25 * c, int(p), "filled") for c in range(4) for p in rng.choice(12, 3, False)])
+            for k in range(count)]
+
+
+def test_the_walk_follows_and_waits_and_jumps():
+    """Two seconds a bar; applause (silence for the walk) after bar 20; bars 40 to 59 are not played."""
+    bars = _bars(100)
+    rows = follow.score_rows(bars)
+    played = [*range(0, 20), *[None] * 10, *range(20, 40), *range(60, 100)]
+    audio = np.concatenate([np.zeros((4, 12), np.float32) if k is None else rows[k * 4:k * 4 + 4] for k in played])
+    audio = audio + np.random.default_rng(2).normal(0, 0.05, audio.shape) * (np.abs(audio).sum(axis=1, keepdims=True) > 0)
+    walk = follow.walk(rows, audio.astype(np.float32), np.arange(0, 100, 4) * 4)
+    times = bar_times(walk, 100)
+    assert abs(times[10] - 20) <= 1.5 and abs(times[30] - (60 + 20)) <= 2
+    assert abs(times[80] - (played.index(80) * 2)) <= 2  # found again after the bars left out
+
+
+def _page(page, texts=(), staves=2):
+    ss = [StaffMap(k, 100 + 200 * k, 164 + 200 * k, 50, 1050, system=0, barlines=[300, 550, 800, 1048], clef="G",
+                   header_end=100) for k in range(staves)]
+    systems = [SystemMap(0, list(range(staves)), 100, 164 + 200 * (staves - 1), 50, 1050)] if staves else []
+    return PageMap(page, 1100, 800, 300, number=str(page + 1), staves=ss, systems=systems, texts=list(texts))
+
+
+def _text(text, role, zone="above_system", x=60, staff=None):
+    return TextItem(text, (x, 40, x + 200, 70), zone, role, 0, staff, 90.0)
+
+
+def test_the_score_tells_its_events():
+    maps = [_page(0), _page(1, staves=0),  # a cover with lines, and a page of text: not music
+            _page(2, [_text("ATTO PRIMO", "heading", "top"), _text("N° 1. Duettino", "heading", "top")]),
+            _page(3, [_text("Allegro", "tempo", x=560)]), _page(4), _page(5, [_text("N° 2. Aria", "heading")])]
+    score = events.read(maps, doubles={4: [(0, 550)]})
+    assert score.bars[0].page == 2
+    found = {(e.kind, e.value, score.bars[e.bar].page, score.bars[e.bar].x0) for e in score.events if e.kind != "key"}
+    assert ("number", "I", 2, 90) in {(k, v, p, x if k != "number" else 90) for k, v, p, x in found}
+    assert any(k == "number" and v == "II" and p == 5 for k, v, p, _ in found)
+    assert any(k == "tempo" and p == 3 and x == 550 for k, _, p, x in found)  # in the middle of the system
+    assert any(k == "double" and p == 4 and x == 550 for k, _, p, x in found)  # what follows the double bar
+
+
+def test_the_table_of_contents_is_placed_by_its_words():
+    maps = [_page(k) for k in range(12)]
+    bars = [b for k in range(12) for b in [Bar(k, 0, 0, 100)] * 4]
+    words = ["notte e giorno faticar", "ah chi mi dice mai", "madamina il catalogo", "la ci darem la mano", "batti batti o bel masetto",
+             "fin chan dal vino", "vedrai carino", "deh vieni alla finestra", "mi tradi quell alma"]
+    sung = [events.Sung(4 * k + 2, w, None, "it", 4) for k, w in enumerate(words, 1)]
+    listed = [{"label": None, "sections": [{"kind": "overture", "incipit": "", "printed_page": None, "tempo_marking": None}]}]
+    listed += [{"label": f"N{k}", "sections": [{"kind": "aria", "incipit": w.capitalize(), "printed_page": k + 1,
+                                               "tempo_marking": None}]} for k, w in enumerate(words, 1)]
+    found = contents.locate({"acts": [{"index": 1, "numbers": listed}]}, maps, sung, bars)
+    assert [e.bar for e in found] == [0, *[4 * k + 2 for k in range(1, 10)]]
+    german = [{**n, "sections": [{**n["sections"][0], "incipit": "Schön ist die Nacht und Tag"}]} for n in listed[1:]]
+    assert contents.locate({"acts": [{"index": 1, "numbers": german}]}, maps, sung, bars) == []  # another language
+
+
+def _learnt():
+    """Places with a number of kinds: those with a new number or forces are cuts, two seconds after the score says."""
+    rng = np.random.default_rng(0)
+    table = 2 + rng.random((300, len(places.PLACE_NAMES))).astype(np.float32)
+    cut = rng.random(300) < 0.4
+    table[:, places.PLACE_NAMES.index("forces")] = cut
+    found = [places.Place(100.0 * k + 50, 100.0 * k + 50, k, {"forces"} if c else {"key"}, []) for k, c in enumerate(cut)]
+    times = np.concatenate([[p.time + d for d in (-4, 0, 2, 6)] for p in found])
+    owner = np.repeat(np.arange(300), 4)
+    rows = np.zeros((1200, len(places.NAMES)), np.float32)
+    rows[:, :len(places.PLACE_NAMES)] = table[owner]
+    rows[:, places.NAMES.index("gap")] = np.tile([-4, 0, 2, 6], 300)
+    rows[:, places.NAMES.index("pause_length")] = np.tile([0, 0, 1, 0], 300)
+    return found, table, places.Pairs(times, owner, rows), [p.time + 2 for p, c in zip(found, cut) if c]
+
+
+def test_the_choosers_learn_where_and_when(tmp_path):
+    found, table, near, true = _learnt()
+    model = chooser.learn([chooser.Example(found, table, near, true)], ["test"])
+    cuts = model.cuts(found, table, near)
+    assert [c.time for c in cuts] == pytest.approx(true)
+    sure = places.Place(50000.0, 50000.0, 9, {"number"}, [])  # a number is a section though nothing was learnt of it
+    more = model.cuts([*found, sure], np.vstack([table, np.full((1, table.shape[1]), 2, np.float32)]), near)
+    assert more[-1].time == 50000.0
+    model.save(tmp_path / "m.pkl")
+    assert len(chooser.Chooser.load(tmp_path / "m.pkl").cuts(found, table, near)) == len(cuts)
+
+
+def test_sections_get_their_names():
+    bars = [Bar(k, 0, 0, 100) for k in range(40)]
+    entry = contents.Entry(20, 1, "IV", "aria", "Madamina, il catalogo è questo", None, ["Leporello"], 1.0)
+    evs = [events.Event(0, "number", "N° 1. Preludio", "I", "prelude"), events.Event(10, "number", "N° 2. Duetto", "II", "duetto"),
+           events.Event(10, "tempo", "All°assai, 3/4"), events.Event(15, "tempo", "Recitativo"), events.Event(20, "contents", "x", "IV", "aria", entry)]
+    sung = [events.Sung(11, "Notte e giorno faticar, per chi nulla sa gradir", "LEPORELLO", "it", 8),
+            events.Sung(15, "Leporello, ove sei? Son qui", "D. GIOVANNI", "it", 5)]
+    score = events.Score(bars, evs, sung, np.array([0]), np.full(40, 5), np.zeros(40, bool), ["Leporello", "Don Giovanni"])
+    walk = follow.Walk(np.arange(0, 160), np.ones(160))
+    cuts = [chooser.Cut(t, 0.9, places.Place(t, t, b, {e.kind for e in evs if e.bar == b}, [e for e in evs if e.bar == b]))
+            for t, b in ((20.0, 10), (30.0, 15), (40.0, 20))]
+    result = assemble.sections(score, walk, cuts, 80.0)
+    numbers = result["acts"][0]["numbers"]
+    assert [n["label"] for n in numbers] == ["I", "II", "IV"]
+    flat = [s for n in numbers for s in n["sections"]]
+    assert [s["kind"] for s in flat] == ["prelude", "duetto", "recitativo", "aria"]
+    assert [s["incipit"] for s in flat] == ["", "Notte e giorno faticar, per chi nulla sa", "Leporello, ove sei?",
+                                            "Madamina, il catalogo è questo"]
+    assert flat[3]["singers"] == ["Leporello"] and (flat[3]["start"], flat[3]["end"]) == (40.0, 80.0)
+
+
+@pytest.mark.parametrize("printed, written", [("All°assai", "Allegro assai"), ("And'emaestoso", "Andante maestoso"),
+                                              ("Allegro con brio ♩ = 120", "Allegro con brio"), ("Tempo di Menuetto", "Tempo di minuetto"),
+                                              ("Molto all'", "Molto all'"), ("", None)])
+def test_tempos_as_titles_write_them(printed, written):
+    assert assemble.tidy_tempo(printed) == written
+
+
+def test_labels_stand_for_characters():
+    cast = ["Don Giovanni", "Donna Anna", "Leporello", "Rigoletto"]
+    assert [assemble.singer_of(x, cast) for x in ("R.", "Rig.", "LEPORELLO", "D. ANNA", "D.G.", "Viol.", None)] == \
+        ["Rigoletto", "Rigoletto", "Leporello", "Donna Anna", "Don Giovanni", None, None]

@@ -247,9 +247,10 @@ def _under_notes(row: list[Word], staff: StaffMap) -> float:
     return float(np.mean(near))
 
 
-def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, notes: bool = True,
+def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, notes: bool | str = True,
           label_ocr: bool = True, band_ocr: bool = True) -> PageMap:
-    """The map of a page. Without `notes`, the symbols and noteheads are left out (faster). `label_ocr` reads the
+    """The map of a page. Without `notes`, the symbols and noteheads are left out (faster);
+    with notes="heads", only the tremolos are. `label_ocr` reads the
     labels of the staves again, enlarged and without their braces, instead of taking them from `words`;
     `band_ocr` reads the sung text again, staff by staff."""
     img = _load(pdf, page, dpi)
@@ -287,7 +288,7 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
             if notes:
                 s.symbols = [q for q in symbols.loose_symbols(clean, s) if q.box[0] >= head.end - s.spacing]
                 heads = symbols.noteheads(clean, dark, s, s.symbols, head.end, s.barlines)
-                strokes = symbols.tremolos(clean, s, heads, s.symbols)
+                strokes = symbols.tremolos(clean, s, heads, s.symbols) if notes is True else []
                 s.symbols = [q for q in s.symbols if not any(_overlap(q.box, t.box) > 0.3 for t in strokes)] + strokes
                 s.noteheads = [n for n in heads if not any(t.box[0] <= n.x <= t.box[2] and t.box[1] <= n.y <= t.box[3]
                                                            for t in strokes)]

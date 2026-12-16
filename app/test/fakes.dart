@@ -86,10 +86,21 @@ class FakeEngine extends EngineApi {
       'cover': '$destination/$work/cover.jpg',
     };
   }
+  String? autoScore;
+  bool? autoReplace;
+  @override
+  Future<String> startAutoCuts(String id, {String? score, bool replace = false}) async {
+    autoScore = score;
+    autoReplace = replace;
+    return 'auto1';
+  }
+
   @override
   Future<String> startExport(String id, String destination, Map<String, dynamic> options, Map<String, String> decisions) async => 'j1';
   @override
-  Future<Map<String, dynamic>> job(String jobId) async => {'status': 'done', 'progress': 1.0, 'result': []};
+  Future<Map<String, dynamic>> job(String jobId) async => jobId == 'auto1'
+      ? {'status': 'done', 'progress': 1.0, 'result': {'sections': 12, 'used_score': true}}
+      : {'status': 'done', 'progress': 1.0, 'result': []};
   @override
   Future<void> cancelJob(String jobId) async {}
   @override

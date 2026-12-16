@@ -46,7 +46,20 @@ const es = <String, String>{
   'The labels replace every section of the project. Continue?': 'Las etiquetas reemplazan todas las secciones del proyecto. ¿Continuar?',
   'Cancel': 'Cancelar',
   'Replace': 'Reemplazar',
-  'After the analysis of the full score (coming soon)': 'Después del análisis de la partitura orquestal (próximamente)',
+  'The app follows the recording on its full score to find where each section begins, and names it.':
+      'La app sigue la grabación en su partitura orquestal para encontrar dónde empieza cada sección, y le pone nombre.',
+  'No score: only the sound will be used, with worse cuts and no names.':
+      'Sin partitura: solo se usará el sonido, con peores cortes y sin nombres.',
+  'Full score (PDF)': 'Partitura (PDF)',
+  'The first time a score is read it takes about 10 to 15 minutes; then it is kept.':
+      'La primera vez que se lee una partitura tarda unos 10 a 15 minutos; después queda guardada.',
+  'The cuts and names of this project will be replaced.': 'Se reemplazarán los cortes y nombres de este proyecto.',
+  'Reading the score: page {n} of {t}': 'Leyendo la partitura: página {n} de {t}',
+  'Listening to the recording...': 'Escuchando la grabación...',
+  'Following the recording on the score...': 'Siguiendo la grabación en la partitura...',
+  'Choosing the cuts...': 'Eligiendo los cortes...',
+  'Done: {n} sections. Check the cuts before exporting.': 'Listo: {n} secciones. Revisa los cortes antes de exportar.',
+  'Cut': 'Cortar',
   'Project': 'Proyecto',
   'New project...': 'Nuevo proyecto...',
   'Open project...': 'Abrir proyecto...',

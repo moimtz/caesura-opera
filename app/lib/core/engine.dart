@@ -29,6 +29,9 @@ abstract class EngineApi {
   Future<Map<String, dynamic>> people(String query, String? library);
   Future<Map<String, dynamic>> exportPlan(String id, String destination, Map<String, dynamic> options);
   Future<String> startExport(String id, String destination, Map<String, dynamic> options, Map<String, String> decisions);
+
+  /// Cuts and names the work by itself (a job). `score`: a PDF to add to the project; `replace`: also over manual cuts.
+  Future<String> startAutoCuts(String id, {String? score, bool replace = false});
   Future<Map<String, dynamic>> job(String jobId);
   Future<void> cancelJob(String jobId);
 
@@ -126,6 +129,12 @@ class HttpEngine extends EngineApi {
   Future<String> startExport(String id, String destination, Map<String, dynamic> options, Map<String, String> decisions) async {
     final d = _map(await _send('POST', '/projects/$id/export',
         {'destination': destination, 'options': options, 'dry_run': false, 'decisions': decisions}));
+    return d['job'] as String;
+  }
+
+  @override
+  Future<String> startAutoCuts(String id, {String? score, bool replace = false}) async {
+    final d = _map(await _send('POST', '/projects/$id/auto', {'score': ?score, 'replace': replace}, const Duration(minutes: 2)));
     return d['job'] as String;
   }
 

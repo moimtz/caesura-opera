@@ -11,6 +11,7 @@ import '../core/player.dart';
 import '../core/project.dart';
 import '../core/theme.dart';
 import '../widgets/audio_navigator.dart';
+import '../widgets/auto_cuts_dialog.dart';
 import '../widgets/division_tree.dart';
 import '../widgets/export_dialog.dart';
 import '../widgets/new_project_dialog.dart';
@@ -192,9 +193,10 @@ class _OperaScreenState extends State<OperaScreen> {
             if (p != null) ...[
               OutlinedButton.icon(onPressed: _importLabels, icon: const Icon(Icons.label_outline, size: 16), label: Text(tr('Import labels'))),
               const SizedBox(width: kGap),
-              Tooltip(
-                message: tr('After the analysis of the full score (coming soon)'),
-                child: OutlinedButton(onPressed: null, child: Text(tr('Automatic cuts'))),
+              OutlinedButton(
+                key: const ValueKey('automatic-cuts'),
+                onPressed: () => showAutoCutsDialog(context, c),
+                child: Text(tr('Automatic cuts')),
               ),
               const SizedBox(width: kGap),
               OutlinedButton(

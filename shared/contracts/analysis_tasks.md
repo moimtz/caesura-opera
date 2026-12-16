@@ -1,49 +1,9 @@
 # Analysis service contract
 
-The engine (`engine/caesura_engine/analysis_client.py`) talks to the analysis service
-(`analysis/caesura_analysis/service/`) over HTTP. Both run on the same PC. The service listens only on
-`127.0.0.1:8781` (`CAESURA_ANALYSIS_PORT`). Bodies are JSON (64 KB at most). Files are not sent: a request carries
-the **path** of a file that both programs can read, and its SHA-256, which keys the service's cache.
-
-The service runs **one job at a time** from a queue, because the CPU and the GPU are shared. Each task loads its
-models with its first job and frees them after some idle minutes.
-
-## Routes
-
-### `GET /health`
-
-```json
-{"ready": true, "loaded": ["lyrics_align"], "error": null, "queue": 0,
- "tasks": ["score_structure", "score_text", "omr", "chroma_align", "lyrics_align", "boundary_snap", "translate"],
- "device": {"mode": "auto", "device": "cuda:0", "reason": "GPU free", "gpu": {"name": "...", "free_gb": 5.1}}}
-```
-
-### `GET /tasks`
-
-`{"tasks": [{"name": "lyrics_align", "description": "...", "gpu_memory_gb": 3.0, "runs_on_cpu": true}]}`
-
-### `POST /tasks/<task>`
-
-The task's payload (below) plus an optional `meta` object, returned unchanged with the job.
-
-- **202** `{"job": "<16 hex chars>"}`.
-- **404** unknown task; **400** a `path` that does not exist or a body that is not valid JSON; **503** the
-  service could not start.
-
-### `GET /jobs/<id>`
-
-```json
-{"id": "...", "task": "chroma_align", "status": "running", "position": 0, "progress": 0.35,
- "message": "DTW, level 2 of 3", "meta": {}}
-```
-
-- `status`: `queued`, `running`, `done`, `error` or `cancelled`; `position` 1 = next, 0 = running or finished.
-- When finished: `result` or `error`, `seconds`, `device`.
-- Finished jobs are forgotten after an hour (then 404).
-
-### `DELETE /jobs/<id>`
-
-Cancels a queued job, or asks a running one to stop at its next checkpoint. **200**.
+The analysis (`analysis/`) has its own Python with heavy libraries. The engine does not import it: it runs it as a program
+(`engine/caesura_engine/analysis.py`) for each job, one at a time, so its memory is freed at the end and a stopped job leaves
+nothing behind. The program reads a JSON, tells its progress line by line, and writes another JSON. Both are on the same PC, so
+files are given by their **path**. What takes long (pages read, sound described) is kept in the user's cache folder.
 
 ## Shared shapes
 
@@ -106,6 +66,18 @@ Score–audio synchronisation (chromagrams + multiscale DTW) over the whole work
 | `{"audio": Audio, "musicxml": "<path>", "anchors": [{"measure": 1, "time": 0.0}]}` | `{"map": [{"measure": 1, "time": 0.0, "confidence": 0.9}], "section_starts": [{"score_ref": ScoreRef, "time": Value}]}` |
 
 `anchors` are optional cuts already fixed by the user (`source: manual`), which the alignment must respect.
+
+### `score_cuts`
+
+Automatic cuts. The recording is followed bar by bar on its full score, and the places to cut are chosen with what is heard
+and what the score says there (number, heading, tempo, key, who sings). Without a score only the sound is used.
+
+| Payload | Result |
+|---|---|
+| `{"files": [{"path": "...", "duration": 10822.3}], "score": {"path": "..."} \| null, "language": "it"}` | `{"acts": [{"index": 1, "numbers": [{"label": "IV", "heading": "N. 4. Aria", "sections": [{"kind": "aria", "incipit": "...", "tempo_marking": null, "singers": ["Leporello"], "start": 1690.2, "end": 2010.0, "confidence": 0.8, "page": 84, "system": 1}]}]}], "cast": ["Leporello"], "used_score": true}` |
+
+The engine runs it as a program of its own (`python -m caesura_analysis auto --input in.json --output out.json`), which prints a
+line of JSON for each step: `{"progress": 0.35, "message": "score page 150 of 431"}`, or `{"error": "..."}`.
 
 ### `template_cuts`
 

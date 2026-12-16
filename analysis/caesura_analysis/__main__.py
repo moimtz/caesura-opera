@@ -6,6 +6,9 @@
     train [references...]          audio cuts: train on the references and keep the model (user data)
     adaptive [references...]       audio cuts as if the user had confirmed the first 30 % of each opera
     cuts <reference>               audio cuts proposed for a reference's audio (JSON on stdout)
+    crossval-score, train-score [references...] --scores <folder>   automatic cuts with the full score: measured leaving
+                                   one opera out, or trained and kept. The scores are <folder>/<reference name>.pdf
+    auto --input <in.json> --output <out.json>   automatic cuts and names, as the app asks for them; tells its progress
     template <reference> <audio...> [--out labels.txt]   the sections of a recording already cut, found in another one
                                    (several files are one after the other); Audacity labels, to import in the app
     structure <score.pdf> [--reference <ref.json>]   the structure read from a full score (and how it matches)
@@ -31,6 +34,13 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("crossval", "train", "adaptive"):
         p = sub.add_parser(name)
         p.add_argument("references", type=Path, nargs="*", help="default: every file in data/reference")
+    for name in ("crossval-score", "train-score"):
+        p = sub.add_parser(name)
+        p.add_argument("references", type=Path, nargs="*", help="default: those in data/reference with a score")
+        p.add_argument("--scores", type=Path, required=True)
+    au = sub.add_parser("auto")
+    au.add_argument("--input", type=Path, required=True)
+    au.add_argument("--output", type=Path, required=True)
     te = sub.add_parser("template")
     te.add_argument("reference", type=Path)
     te.add_argument("audio", type=Path, nargs="+")
@@ -70,6 +80,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"model trained on {', '.join(model.trained_on)} -> {audio_train.model_path()} (threshold {model.threshold:.2f})")
     elif args.command == "template":
         _template(args)
+    elif args.command == "auto":
+        return _auto(args)
+    elif args.command in ("crossval-score", "train-score"):
+        _score_model(args)
     elif args.command == "cuts":
         from caesura_analysis.tasks.audio_cuts import run as audio_cuts
 
@@ -100,6 +114,44 @@ def main(argv: list[str] | None = None) -> int:
         for key, value in metrics.evaluate(reference.cuts(r), [float(c) for c in proposed]).items():
             print(f"{key:<16} {value:.3f}" if isinstance(value, float) else f"{key:<16} {value}")
     return 0
+
+
+def _auto(args: argparse.Namespace) -> int:
+    """One line of JSON for each step, so that the engine can show it."""
+    from caesura_analysis.tasks.score_cuts import run
+
+    def report(share: float, message: str) -> None:
+        print(json.dumps({"progress": round(share, 4), "message": message}), flush=True)
+
+    try:
+        result = run(json.loads(args.input.read_text(encoding="utf-8")), report)
+    except (FileNotFoundError, ValueError, RuntimeError) as e:
+        print(json.dumps({"error": str(e)}), flush=True)
+        return 1
+    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    report(1.0, "done")
+    return 0
+
+
+def _score_model(args: argparse.Namespace) -> None:
+    from caesura_analysis.evaluation import reference
+    from caesura_analysis.tasks.score_cuts import auto
+
+    paths = [p for p in (args.references or sorted(reference.REFERENCE_DIR.glob("*.json")))
+             if (args.scores / f"{p.stem}.pdf").exists()]
+    refs = [reference.load(p) for p in paths]
+    scores = []
+    for path, ref in zip(paths, refs):
+        print(f"reading {ref['title']}...", flush=True)
+        scores.append(auto.read_score(str(args.scores / f"{path.stem}.pdf"), lambda share, message: None))
+    if args.command == "crossval-score":
+        for row in auto.crossval(refs, scores):
+            print(f"{row['opera'][:24]:<24} true {row['true_cuts']:>3}  proposed {row['proposed_cuts']:>3}  precision "
+                  f"{row['precision@3.0']:.2f}  recall {row['recall@3.0']:.2f}  F@3 {row['f@3.0']:.2f}  F@0.5 {row['f@0.5']:.2f}")
+    else:
+        model = auto.train(refs, scores)
+        model.save(auto.model_path())
+        print(f"learnt from {', '.join(model.trained_on)} -> {auto.model_path()}")
 
 
 def _template(args: argparse.Namespace) -> None:

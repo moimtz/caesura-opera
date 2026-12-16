@@ -38,7 +38,7 @@ The cover is the picture inside the first file, else a `cover.jpg` / `folder.jpg
 ### `GET /health`
 
 ```json
-{"version": "0.1.0", "ffmpeg": true, "analysis": {"reachable": true, "tasks": ["score_structure", "..."]}}
+{"version": "0.1.0", "ffmpeg": true, "analysis": {"installed": true}}
 ```
 
 ## Projects
@@ -171,11 +171,16 @@ The section's `.lrc` text (`text/plain; charset=utf-8`), exactly as the export w
 
 ## Analyses and jobs
 
-### `POST /projects/<id>/analyze`
+### `POST /projects/<id>/auto`
 
-`{"tasks": ["score_structure", "score_text", "chroma_align", "lyrics_align", "boundary_snap"]}`: queues the
-analyses in that order. The engine sends each one to the analysis service and merges its result into the
-project, **never overwriting a value with `source: manual`**. **202** `{"job": "<id>"}`.
+Automatic cuts and names (`score_cuts` in `analysis_tasks.md`), as a job.
+
+`{"score": "<PDF>" | null, "replace": false}` -> **202** `{"job": "..."}`. `score` is kept in the project, so it is sent once.
+While it works, `message` tells the step (`score page 150 of 431`). At the end the project has the new sections, each value with
+its source and confidence, and the job's `result` is `{"sections": 74, "used_score": true}`.
+
+- **400** `has_cuts`: there are cuts made by hand and `replace` is false. **400** `bad_input`: the score is not a PDF.
+- **409** `busy`: one at a time.
 
 ### `GET /jobs/<id>`
 

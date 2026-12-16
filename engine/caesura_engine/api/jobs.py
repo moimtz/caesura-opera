@@ -58,5 +58,8 @@ class Jobs:
         threading.Thread(target=run, daemon=True).start()
         return job
 
+    def all(self) -> list[Job]:
+        return list(self._jobs.values())
+
     def get(self, job_id: str) -> Job | None:
         return self._jobs.get(job_id)

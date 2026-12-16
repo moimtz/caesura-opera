@@ -2,8 +2,10 @@
 // (any overflow fails), and its main actions send the right edits to the engine.
 import 'package:caesura_opera/core/app_state.dart';
 import 'package:caesura_opera/core/i18n.dart';
+import 'package:caesura_opera/core/opera_controller.dart';
 import 'package:caesura_opera/screens/opera.dart';
 import 'package:caesura_opera/core/theme.dart';
+import 'package:caesura_opera/widgets/auto_cuts_dialog.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -145,6 +147,44 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
     expect(state.c.playing, isFalse);
+  });
+
+  for (final lang in uiLanguages.keys) {
+    testWidgets('[$lang] automatic cuts: choose the score, cut, and see the result', (tester) async {
+      final engine = FakeEngine();
+      final c = OperaController(engine, FakePlayer());
+      addTearDown(c.dispose);
+      await c.open('D:/Work/Don Giovanni.csra');
+      setUiLang(lang);
+      await tester.pumpWidget(MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showAutoCutsDialog(context, c, pickScore: () async => 'D:/Scores/don_giovanni.pdf'),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('pick-score')));
+      await tester.pumpAndSettle();
+      expect(find.text('don_giovanni.pdf'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('start-auto')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(engine.autoScore, 'D:/Scores/don_giovanni.pdf');
+      expect(find.text(tr('Done: {n} sections. Check the cuts before exporting.', {'n': 12})), findsOneWidget);
+    });
+  }
+
+  testWidgets('the Automatic cuts button opens its dialog', (tester) async {
+    await pumpOpera(tester, lang: 'es');
+    await tester.tap(find.byKey(const ValueKey('automatic-cuts')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('start-auto')), findsOneWidget);
   });
 
   testWidgets('the export preview is a folder tree under the destination', (tester) async {

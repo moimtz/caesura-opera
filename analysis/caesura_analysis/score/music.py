@@ -121,21 +121,51 @@ def reading_of(pm) -> PageReading:
     return reading
 
 
-def _map_page(job: tuple[str, int, bool]):
+MAP_VERSION = 1  # raise when layout, symbols or header change what they find
+
+
+def _map_file(pdf: str, page: int, notes: bool | str):
+    level = "notes" if notes is True else notes or "plain"
+    return pages.cache_dir() / pages.file_key(pdf) / "maps" / f"v{MAP_VERSION}-{level}-{page:04d}.pkl"
+
+
+def _map_page(job: tuple[str, int, bool | str]):
+    """The map of a page, kept on disk: a full score takes minutes."""
+    import pickle
+
     from caesura_analysis.score import layout
 
-    return layout.build(job[0], job[1], notes=job[2])
+    pdf, page, notes = job
+    kept = _map_file(pdf, page, notes)
+    if kept.exists():
+        return pickle.loads(kept.read_bytes())
+    found = layout.build(pdf, page, notes=notes)
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_bytes(pickle.dumps(found))
+    return found
 
 
-def map_pages(pdf: str, chosen: list[int], notes: bool = False, workers: int | None = None) -> list:
+def map_pages(pdf: str, chosen: list[int], notes: bool | str = False, workers: int | None = None, progress=None) -> list:
     """The maps of many pages, made in parallel and then understood in order (see layout.in_order)."""
     import os
     from concurrent.futures import ProcessPoolExecutor
 
     from caesura_analysis.score import layout
 
+    # one thread for each process: the numerical libraries would fight for the processor
+    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ.setdefault(name, "1")
+    maps = []
+    if all(_map_file(pdf, p, notes).exists() for p in chosen):  # read before: no need of processes
+        maps = [_map_page((pdf, p, notes)) for p in chosen]
+        layout.in_order(maps)
+        return maps
     with ProcessPoolExecutor(workers or max(1, (os.cpu_count() or 2) - 1)) as pool:
-        maps = list(pool.map(_map_page, [(pdf, p, notes) for p in chosen], chunksize=1 if notes else 4))
+        jobs = [(pdf, p, notes) for p in chosen]
+        for done, found in enumerate(pool.map(_map_page, jobs, chunksize=1 if notes else 4), 1):
+            maps.append(found)
+            if progress:
+                progress(done, len(jobs))
     layout.in_order(maps)
     return maps
 
