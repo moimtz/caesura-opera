@@ -16,7 +16,7 @@ from caesura_analysis.score.ocr import Word
 
 ROMAN = [(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
          (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]
-_NUMBER = re.compile(r"^\s*[NK]\s*[°ºo'’!?:\.*,]?\s*([0-9IiLl!|]{1,3})(?:\s*([abc])(?![a-z]))?[\.°º?\s]*")
+_NUMBER = re.compile(r"^\s*[NK][o0O]?\s*[^\w\s]?\s*([0-9IiLl!|]{1,3})(?:\s*([abc])(?![a-z]))?[\.°º?\s]*")
 _ACT = re.compile(r"\b(ATTO|ACT|AKT|ACTE|ACTO|AUFZUG)\b\s*([A-Z]+|\d+)?", re.IGNORECASE)
 _ACT_WORDS = {"primo": 1, "secondo": 2, "terzo": 3, "quarto": 4, "quinto": 5, "i": 1, "ii": 2, "iii": 3, "iv": 4,
               "v": 5, "1": 1, "2": 2, "3": 3, "4": 4, "erster": 1, "zweiter": 2, "dritter": 3, "first": 1, "second": 2,

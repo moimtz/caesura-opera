@@ -57,8 +57,9 @@ def words(pdf: str, page: int, langs: str = "ita+deu", dpi: int = 300, psm: int 
     if out.exists():
         return [Word(**w) for w in json.loads(out.read_text(encoding="utf-8"))]
     image = render(pdf, page, dpi)
+    env = {**os.environ, "OMP_THREAD_LIMIT": "1"}  # one thread each: pages are read in parallel instead
     result = subprocess.run([tesseract(), str(image), "stdout", "-l", langs, "--psm", str(psm), "tsv"],
-                            capture_output=True, check=True, **_NO_WINDOW)
+                            capture_output=True, check=True, env=env, **_NO_WINDOW)
     found = []
     for row in csv.DictReader(io.StringIO(result.stdout.decode("utf-8", "replace")), delimiter="\t", quoting=csv.QUOTE_NONE):
         text = (row.get("text") or "").strip()
@@ -67,3 +68,19 @@ def words(pdf: str, page: int, langs: str = "ita+deu", dpi: int = 300, psm: int 
                               int(row["height"])))
     out.write_text(json.dumps([asdict(w) for w in found], ensure_ascii=False), encoding="utf-8")
     return found
+
+
+def words_many(pdf: str, pages: list[int], langs: str = "ita+deu", dpi: int = 300, psm: int = 3,
+               workers: int | None = None, progress=None) -> dict[int, list[Word]]:
+    """The words of many pages, read in parallel (several tesseract processes)."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    workers = workers or max(1, (os.cpu_count() or 2) - 1)
+    out: dict[int, list[Word]] = {}
+    with ThreadPoolExecutor(workers) as pool:
+        jobs = {pool.submit(words, pdf, p, langs, dpi, psm): p for p in pages}
+        for k, job in enumerate(as_completed(jobs), 1):
+            out[jobs[job]] = job.result()
+            if progress:
+                progress(k, len(jobs))
+    return out
