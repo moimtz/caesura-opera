@@ -52,7 +52,7 @@ class _NewProjectDialogState extends State<_NewProjectDialog> {
 
   Future<void> _pickAudio() async {
     final files = await FilePicker.pickFiles(
-        type: FileType.custom, allowedExtensions: ['flac', 'wav', 'mp3', 'm4a', 'ogg', 'aiff', 'ape', 'wv']);
+        type: FileType.custom, allowedExtensions: ['flac', 'wav', 'mp3', 'm4a', 'ogg', 'opus', 'aac', 'aiff', 'ape', 'wv', 'webm', 'mkv', 'mp4']);
     if (files.isEmpty || !mounted) return;
     final library = context.read<AppState>().libraryFolder;
     setState(() {

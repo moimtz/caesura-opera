@@ -282,9 +282,11 @@ class _Transport extends StatelessWidget {
       final row = Row(children: [
         IconButton(
           key: const ValueKey('play'),
-          tooltip: c.playing ? tr('Pause (space)') : tr('Play (space)'),
-          icon: Icon(c.playing ? Icons.pause_circle_filled : Icons.play_circle_filled, size: 28, color: cs.primary),
-          onPressed: c.togglePlay,
+          tooltip: !c.soundReady ? tr('Preparing the sound...') : c.playing ? tr('Pause (space)') : tr('Play (space)'),
+          icon: c.soundReady
+              ? Icon(c.playing ? Icons.pause_circle_filled : Icons.play_circle_filled, size: 28, color: cs.primary)
+              : const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+          onPressed: c.soundReady ? c.togglePlay : null,
         ),
         IconButton(
           key: const ValueKey('stop'),

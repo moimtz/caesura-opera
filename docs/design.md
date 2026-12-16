@@ -23,8 +23,9 @@ Only two things are written to the library:
 1. one audio file per section, in the folder tree of the conventions, with the tags the user accepted;
 2. one `.lrc` per audio file, next to it and with the same base name, in the languages chosen at export.
 
-The editing state lives in the **work project**: one file, `<name>.csra`, a ZIP with `project.json` (validated by
-`shared/contracts/project.schema.json`) and the cover. Pictures of the audio are cached apart, in the user's cache
+The editing state lives in the **work project**: one file, `<name>.csra`, with everything inside, so it can be moved alone: an
+SQLite database with `project.json` (validated by `shared/contracts/project.schema.json`), the cover, the bars of the score in
+time, the recording and the score. An edit writes only the part that changed. Pictures of the audio are cached apart, in the user's cache
 folder, keyed by the audio's hashes. The project is never exported.
 
 ## Provenance

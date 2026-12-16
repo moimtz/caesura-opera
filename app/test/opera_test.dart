@@ -184,16 +184,76 @@ void main() {
     expect(c.position, closeTo(4 * 60 + 30, 2));
   });
 
-  for (final lang in uiLanguages.keys) {
-    testWidgets('[$lang] a score not followed yet: the pages are shown and the app offers to follow it', (tester) async {
-      await pumpOpera(tester, followed: false, lang: lang);
-      final c = controllerOf(tester);
-      expect(shownPage(tester), '5'); // where its section begins
-      await tester.tap(find.byKey(const ValueKey('follow-score')));
-      await tester.pump(const Duration(milliseconds: 600));
+  testWidgets('a score not read yet is read by itself, without asking', (tester) async {
+    await pumpOpera(tester, followed: false);
+    final c = controllerOf(tester);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(c.score!.followed, isTrue);
+    expect(find.byKey(const ValueKey('score-reading')), findsNothing);
+  });
+
+  testWidgets('four ways to follow the score, kept for the next time', (tester) async {
+    await pumpOpera(tester);
+    final c = controllerOf(tester);
+    final player = c.player as FakePlayer;
+    for (final (way, turns) in [('note', true), ('page', true), ('bar', true), ('off', false)]) {
+      await c.seekTo(0);
       await tester.pumpAndSettle();
-      expect(c.score!.followed, isTrue);
-      expect(find.byKey(const ValueKey('follow-score')), findsNothing);
+      await tester.tap(find.byKey(ValueKey('follow-$way')));
+      await tester.pumpAndSettle();
+      expect((await SharedPreferences.getInstance()).getString('score_follow'), way);
+      final before = shownPage(tester);
+      player.reach(20 * 60 + 5);
+      await tester.pumpAndSettle();
+      expect(shownPage(tester), turns ? '15' : before, reason: way);
+    }
+    await tester.tap(find.byKey(const ValueKey('score-follow'))); // once, by hand
+    await tester.pumpAndSettle();
+    expect(shownPage(tester), '15');
+  });
+
+  for (final lang in uiLanguages.keys) {
+    testWidgets('[$lang] the bars and the cuts are corrected on the page', (tester) async {
+      final engine = await pumpOpera(tester, lang: lang);
+      final c = controllerOf(tester);
+      await c.seekTo(95);
+      await tester.tap(find.byKey(const ValueKey('score-correct')));
+      await tester.pumpAndSettle();
+      Offset on(double x, double y) {
+        final sheet = tester.getRect(find.byKey(const ValueKey('score-page')));
+        return sheet.topLeft + Offset(sheet.width * x, sheet.height * y);
+      }
+
+      await tester.tapAt(on(0.55, 0.2)); // the second bar of page 5 (minute 1)
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(tr('This bar sounds at the cursor ({t})', {'t': '1:35.0'})));
+      await tester.pumpAndSettle();
+      expect(engine.corrections.last, containsPair('time', 95.0));
+      expect(engine.corrections.last, containsPair('page', 5));
+      await tester.tap(find.byKey(const ValueKey('score-undo')));
+      await tester.pumpAndSettle();
+      expect(engine.corrections, isEmpty);
+
+      await tester.tapAt(on(0.55, 0.2), buttons: kSecondaryButton); // the same with the right button
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(tr('Cut here')).last);
+      await tester.pumpAndSettle();
+      expect(engine.ops.last, {'op': 'split', 'section': 's1', 'time': 60.0, 'snap': true});
+
+      // the second section begins at 6:02 (page 8, its first bar): its line is dragged to the second one
+      await c.seekTo(362);
+      await tester.pumpAndSettle();
+      final mouse = await tester.startGesture(on(0.1 + 0.4 * 2.4 / 60, 0.2), kind: PointerDeviceKind.mouse);
+      for (final x in [0.2, 0.4, 0.6, 0.7]) {
+        await mouse.moveTo(on(x, 0.2));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await mouse.up();
+      await tester.pumpAndSettle();
+      expect(engine.ops.last, containsPair('op', 'move_cut'));
+      expect(engine.ops.last, containsPair('edge', 'start'));
+      expect(engine.ops.last['time'] as double, closeTo(7 * 60 + 30, 3));
     });
   }
 

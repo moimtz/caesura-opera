@@ -34,7 +34,10 @@ names of people) and the usual export destination.
    cover fill the dialog and can be edited. Grey text in a box is a suggestion, and **Tab** takes it; while
    typing, completions from the library (people, orchestras, works), the cast or the tempo markings show
    under the box, and Tab takes them too. The project is one file, `<title>.csra`, next to the audio (click its
-   name at the bottom to keep it elsewhere); **Open project** opens a `.csra`.
+   name at the bottom to keep it elsewhere), with the recording, the score and the cover inside: it can be moved to another
+   computer alone. **Open project** opens a `.csra`.
+   With a **full score** (PDF), the app reads it and follows the recording on it by itself: 10 to 20 minutes the first
+   time that a score is read, about a minute after that. The rest can be used meanwhile.
    Click the cover to choose another one. The album and the track numbers are made later by themselves.
 2. **Manual cuts** makes one section of the whole work; then cut it while listening. The audio is navigated as in
    Audacity:
@@ -42,6 +45,7 @@ names of people) and the usual export destination.
    | Key / mouse | Action |
    |---|---|
    | space | play / pause |
+   | S | stop and go back to where the playback began |
    | ← → | cursor 5 s back / forward |
    | Home / End | cursor to the start / end of the work |
    | [ ] | previous / next cut |
@@ -55,9 +59,16 @@ names of people) and the usual export destination.
    cuts. Enter or Esc leaves a text box, so the keys work on the audio again.
    The view starts fitted to the whole work and never zooms or jumps by itself when cutting.
    Or **Import labels** from Audacity (they replace the sections).
+   **Automatic cuts** proposes the cuts and their names from the recording and its score. Check them: it does not find them all.
+
+   The **Score** tab shows the page of the cursor. Its buttons choose how it follows: a line inside the bar, the bar, only the
+   page, or nothing. A click on a bar moves the cursor there. With the **pencil**, the lines of the cuts are dragged on the page,
+   and a click on a bar says that it sounds at the cursor, cuts there, or adds and removes barlines (the right button does it
+   at any time).
 3. In the tree, right-click a section to join it with the next one or to start a new act there.
 4. Under the audio: the final name and path of the selected section, then its number, kind, incipit, tempo
-   marking, singers and an optional manual title (Tab takes the computed one to edit it).
+   marking, singers and title. The title is written by itself from the other fields; changed by hand, it stays (empty it to have
+   it written again).
 5. **Tags** tab: cover, title, composer, performer, orchestra, album and genre.
 6. **Export**: destination, MP3 or FLAC, cover, what to do with existing files; **Preview** shows the tree, then
    **Export** writes it with a progress bar.

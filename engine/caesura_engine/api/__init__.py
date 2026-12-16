@@ -15,16 +15,18 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 
 from caesura_engine import __version__, analysis
 from caesura_engine.api.jobs import Jobs
-from caesura_engine.audio import ToolMissing, tool, total_duration
+from caesura_engine.audio import ToolMissing, playable, tool, total_duration
 from caesura_engine.export import ExportError, make_plan, run, suggested_tags
 from caesura_engine.export.writer import _lrc_text
 from caesura_engine.naming import name_sections, to_authority
 from caesura_engine.naming.people import complete, scan_index
 from caesura_engine.naming.people import proposal
 from caesura_engine.project import (
-    EditError, InvalidProject, RevisionConflict, acts_from_labels, apply, cache_root, cover_file, create, load,
-    project_path, read_cover, read_labels, read_score_map, save, set_cover,
+    EditError, InvalidProject, RevisionConflict, acts_from_labels, apply, cache_root, convert, cover_file, create, load,
+    project_path, read_cover, read_labels, read_score_map, save, save_score_map, set_cover,
 )
+from caesura_engine.pauses import settle
+from caesura_engine.project import bars as score_bars
 from caesura_engine.views import ZOOMS, overview, tile
 
 DEFAULT_PORT = 8780
@@ -48,6 +50,7 @@ def create_app() -> FastAPI:
     projects: dict[str, Path] = {}
     jobs = Jobs()
     score_pages = analysis.ScorePages()
+    preparing = threading.Lock()
     people_cache: dict[str, dict[str, list[str]]] = {}
 
     @app.exception_handler(HTTPException)
@@ -149,6 +152,10 @@ def create_app() -> FastAPI:
         path = Path(body["path"])
         if not path.is_file():
             raise _error(404, "no_project", f"no project file {path}")
+        try:
+            convert(path)  # a project of the first kind takes its recording and its score inside
+        except InvalidProject as e:
+            raise _error(400, "invalid_project", str(e)) from e
         pid = register(path)
         return {"id": pid, "project": read(pid)}
 
@@ -165,6 +172,8 @@ def create_app() -> FastAPI:
         project = read(pid)
         if body.get("revision") is not None and body["revision"] != project["revision"]:
             raise _error(409, "revision_conflict", "the project changed: reload it")
+        if body.get("snap") and body.get("time") is not None:  # a cut made on the score: to the pause beside it
+            body = {**body, "time": settle(project["inputs"]["audio"], float(body["time"]))}
         try:
             changed = apply(project, body)
         except (EditError, KeyError) as e:
@@ -201,6 +210,13 @@ def create_app() -> FastAPI:
     def audio_overview(pid: str) -> dict[str, Any]:
         project = read(pid)
         return overview(project["inputs"]["audio"], cache_root())
+
+    @app.get("/projects/{pid}/audio/playable")
+    def audio_playable(pid: str) -> dict[str, Any]:
+        """The files to play, in order: a format that the player does not open is converted the first time."""
+        with preparing:
+            return {"files": [str(playable(Path(f["path"]), f["sha256"], cache_root() / "media")).replace("\\", "/")
+                              for f in read(pid)["inputs"]["audio"]]}
 
     @app.get("/projects/{pid}/audio/tiles/{layer}/{zoom}/{index}.png")
     def audio_tile(pid: str, layer: str, zoom: int, index: int) -> Response:
@@ -272,8 +288,24 @@ def create_app() -> FastAPI:
             pages = score_pages.count(score)
         except analysis.AnalysisError as e:
             raise _error(503, "analysis", str(e)) from e
+        return {"pages": pages, **score_bars.shown(bars_of(pid, score))}
+
+    def bars_of(pid: str, score: dict[str, Any]) -> dict[str, Any] | None:
         kept = read_score_map(path_of(pid))
-        return {"pages": pages, "bars": kept["bars"] if kept and kept["score"] == score["sha256"] else []}
+        return kept if kept and kept["score"] == score["sha256"] else None
+
+    @app.post("/projects/{pid}/score/bars")
+    def correct_bars(pid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        """Corrects a bar (project/bars.py)."""
+        kept = bars_of(pid, score_of(read(pid)))
+        if kept is None:
+            raise _error(400, "not_followed", "the recording has not been followed on this score yet")
+        try:
+            kept = score_bars.corrected(kept, body)
+        except (EditError, KeyError, ValueError) as e:
+            raise _error(400, "bad_edit", str(e)) from e
+        save_score_map(path_of(pid), kept)
+        return score_bars.shown(kept)
 
     @app.post("/projects/{pid}/score")
     def put_score(pid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
@@ -295,8 +327,11 @@ def create_app() -> FastAPI:
             raise _error(404, "no_page", f"the score has no page {page}")
         return FileResponse(found, media_type="image/png")
 
-    def not_busy() -> None:
-        if any(j.kind in ("auto", "follow") and j.status in ("queued", "running") for j in jobs.all()):
+    def under_way(*kinds: str) -> list:
+        return [j for j in jobs.all() if j.kind in kinds and j.status in ("queued", "running")]
+
+    def not_busy(*kinds: str) -> None:
+        if under_way(*kinds):
             raise _error(409, "busy", "there is an analysis under way already")
 
     @app.post("/projects/{pid}/follow", status_code=202)
@@ -304,12 +339,13 @@ def create_app() -> FastAPI:
         """Finds which bar of the score sounds at each moment, without touching the cuts (a job)."""
         project = read(pid)
         score_of(project)
-        not_busy()
+        not_busy("auto", "follow")
 
         def work(job) -> dict[str, Any]:
             result = analysis.analyse(project, job, follow=True)
-            current = read(pid)
-            write(pid, current, current["revision"], analysis.score_map(project, result))
+            found = analysis.score_map(project, result, read_score_map(path_of(pid)))
+            if found:
+                save_score_map(path_of(pid), found)
             return {"bars": len(result.get("bars") or [])}
 
         return {"job": jobs.start("follow", work).id}
@@ -319,7 +355,10 @@ def create_app() -> FastAPI:
     def automatic_cuts(pid: str, body: dict[str, Any] = Body(default={})) -> dict[str, Any]:
         """Cuts and names the work from its audio and its full score (a job). `score`: a PDF to add to the project."""
         project = read(pid)
-        not_busy()
+        not_busy("auto")
+        before = under_way("follow")  # the cuts follow the score too: no need to do it twice
+        for j in before:
+            j.cancel.set()
         if analysis.has_manual_cuts(project) and not body.get("replace"):
             raise _error(400, "has_cuts", "the project has cuts made by hand: they would be replaced")
         if body.get("score"):
@@ -330,10 +369,12 @@ def create_app() -> FastAPI:
             project = write(pid, project, project["revision"])
 
         def work(job) -> dict[str, Any]:
+            while any(j.status in ("queued", "running") for j in before):
+                time.sleep(0.1)
             result = analysis.analyse(project, job)
             current = read(pid)  # its names and tags may have changed meanwhile
             analysis.put_result(current, result)
-            saved = write(pid, current, current["revision"], analysis.score_map(project, result))
+            saved = write(pid, current, current["revision"], analysis.score_map(project, result, read_score_map(path_of(pid))))
             return {"sections": sum(len(n["sections"]) for a in saved["acts"] for n in a["numbers"]),
                     "used_score": bool(result.get("used_score"))}
 

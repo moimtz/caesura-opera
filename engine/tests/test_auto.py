@@ -76,7 +76,11 @@ def test_automatic_cuts_fill_the_project(client, opened, monkeypatch, tmp_path):
     monkeypatch.setattr(analysis, "pages_command", lambda path, pages: [
         sys.executable, str(pdf.with_name("pages.py")), str(tmp), ",".join(map(str, pages))])
     score = client.get(f"/projects/{pid}/score").json()
-    assert score["pages"] == 3 and [b[:2] for b in score["bars"]] == [[0.0, 1], [4.0, 2]]
+    assert score["pages"] == 3 and [b[:2] for b in score["bars"]] == [[0.0, 1], [4.0, 2]] and score["edits"] == 0
+    # a bar corrected on the page
+    fixed = client.post(f"/projects/{pid}/score/bars", json={"op": "time", "page": 2, "x": 0.3, "y": 0.2, "time": 5.0}).json()
+    assert fixed["bars"][1] == [5.0, 2, 0.1, 0.1, 0.5, 0.4, 1] and fixed["edits"] == 1
+    assert client.post(f"/projects/{pid}/score/bars", json={"op": "join", "page": 2, "x": 0.3, "y": 0.2}).json()["error"] == "bad_edit"
     assert client.get(f"/projects/{pid}/score/pages/2.png").content == b"page 2"
     assert client.get(f"/projects/{pid}/score/pages/9.png").status_code == 404
     edit(client, pid, op="split", section="s2", time=7.0)  # the map stays through the edits

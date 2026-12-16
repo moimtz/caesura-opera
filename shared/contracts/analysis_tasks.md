@@ -77,8 +77,8 @@ and what the score says there (number, heading, tempo, key, who sings). Without 
 | `{"files": [{"path": "...", "duration": 10822.3}], "score": {"path": "..."} \| null, "language": "it"}` | `{"acts": [{"index": 1, "numbers": [{"label": "IV", "heading": "N. 4. Aria", "sections": [{"kind": "aria", "incipit": "...", "tempo_marking": null, "singers": ["Leporello"], "start": 1690.2, "end": 2010.0, "confidence": 0.8, "page": 84, "system": 1}]}]}], "cast": ["Leporello"], "used_score": true, "bars": [[0.0, 23, 0.24, 0.12, 0.31, 0.50]]}` |
 | the same with `"follow": true` | only `{"bars": [...]}`: the recording is followed, nothing is cut |
 
-`bars`: `[time, page, left, top, right, bottom]` of each bar that sounds, in order; pages from 1, sides as shares of the
-page. Bars that are not played are left out.
+`bars`: `[time, page, left, top, right, bottom]` of each bar, in order; pages from 1, sides as shares of the page. `time` is null in
+the bars that were not heard.
 
 A cut goes where the applause ends; without applause, just after the last chord has died away, inside the pause.
 

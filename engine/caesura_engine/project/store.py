@@ -1,8 +1,10 @@
-"""The work project on disk: one file, <name>.csra (like an Audacity project).
+"""The work project on disk: one file, <name>.csra, with everything inside (project/container.py): `project.json` (validated
+by project.schema.json), the recording and the score as they were given, the cover (`cover.jpg` or `cover.png`) and
+`score_map.json`, which bar of the score sounds at each moment.
 
-A .csra file is a ZIP archive with `project.json` (validated by project.schema.json) and, when there is one, the
-cover (`cover.jpg` or `cover.png`) and `score_map.json`, which bar of the score sounds at each moment. Everything that can be computed again from the audio (the energy overview,
-the spectrogram tiles) lives in the user's cache folder, keyed by the audio's hashes, not in the project.
+The programs that play and analyse need files with a path: the original ones while they are where they were, else those taken
+out of the project into the user's cache folder. What can be computed again from the audio (the energy overview, the spectrogram
+tiles) lives only there, keyed by the audio's hashes.
 """
 
 from __future__ import annotations
@@ -11,7 +13,6 @@ import hashlib
 import json
 import os
 import sys
-import zipfile
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -19,15 +20,13 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from caesura_engine import CONTRACTS_DIR
-from caesura_engine.audio import probe, sha256
+from caesura_engine.audio import probe, sha256, sound_only
+from caesura_engine.project import container
+from caesura_engine.project.container import InvalidProject
 
 PROJECT_EXT = ".csra"
 PROJECT_ENTRY = "project.json"
 MAP_ENTRY = "score_map.json"
-
-
-class InvalidProject(ValueError):
-    pass
 
 
 class RevisionConflict(RuntimeError):
@@ -78,27 +77,36 @@ def project_path(path: Path) -> Path:
     return path if path.suffix.lower() == PROJECT_EXT else path.with_name(path.name + PROJECT_EXT)
 
 
-def _read_zip(path: Path) -> tuple[dict[str, Any], tuple[str, bytes] | None]:
-    """The project and its cover (entry name, bytes) from a .csra file."""
+def _read(path: Path) -> dict[str, Any]:
+    """The project as it was written."""
     try:
-        with zipfile.ZipFile(path) as z:
-            project = json.loads(z.read(PROJECT_ENTRY).decode("utf-8"))
-            names = [n for n in z.namelist() if n.startswith("cover.")]
-            cover = (names[0], z.read(names[0])) if names else None
-    except (zipfile.BadZipFile, KeyError) as e:
+        return json.loads(container.entries(path, PROJECT_ENTRY)[PROJECT_ENTRY].decode("utf-8"))
+    except KeyError as e:
         raise InvalidProject(f"{path.name} is not a caesura-opera project") from e
-    return project, cover
 
 
 def read_cover(path: Path) -> tuple[str, bytes] | None:
     """The cover kept in a project: (entry name such as 'cover.jpg', bytes), or None."""
-    return _read_zip(path)[1]
+    found = container.entries(project_path(path), "cover.*")
+    return next(iter(found.items()), None)
 
 
 def read_score_map(path: Path) -> dict[str, Any] | None:
-    """Which bar of the score sounds at each moment ({"score": sha256, "bars": [...]}), if it has been followed."""
-    with zipfile.ZipFile(project_path(path)) as z:
-        return json.loads(z.read(MAP_ENTRY).decode("utf-8")) if MAP_ENTRY in z.namelist() else None
+    """Which bar of the score sounds at each moment: {"score": sha256, "bars": [...], "edits": [...]} (project/bars.py), if the
+    recording has been followed."""
+    found = container.entries(project_path(path), MAP_ENTRY)
+    return json.loads(found[MAP_ENTRY].decode("utf-8")) if found else None
+
+
+def save_score_map(path: Path, score_map: dict[str, Any]) -> None:
+    """Keeps the bars without touching the project, so whoever is editing it is not disturbed."""
+    path = convert(project_path(path))
+    with container.opened(path, write=True) as db:
+        container.put(db, MAP_ENTRY, _packed(score_map))
+
+
+def _packed(score_map: dict[str, Any]) -> bytes:
+    return json.dumps(score_map, separators=(",", ":")).encode()
 
 
 def cover_file(path: Path) -> Path | None:
@@ -145,6 +153,7 @@ def create(
     offset = 0.0
     first_tags: dict[str, str] = {}
     for a in audio:
+        a = sound_only(a, cache_root() / "media")
         p = probe(a)
         first_tags = first_tags or p.tags
         inputs["audio"].append({**_file_ref(a), "duration": round(p.duration, 6), "offset": round(offset, 6)})
@@ -179,10 +188,57 @@ def create(
     return save(path, project, expected_revision=None, cover=entry)
 
 
+def _files(project: dict[str, Any]) -> list[dict[str, Any]]:
+    """The recording and the score: what goes inside the project."""
+    return [*project["inputs"]["audio"], *([project["inputs"]["score"]] if project["inputs"].get("score") else [])]
+
+
 def load(path: Path) -> dict[str, Any]:
-    project, _ = _read_zip(project_path(path))
+    """The project, with its files where they can be read: where they were or, if they are gone, taken out of the project."""
+    path = project_path(path)
+    project = _read(path)
     validate(project)
+    inside = container.sizes(path)
+    for ref in _files(project):
+        name, size = inside.get(ref["sha256"], (None, None))
+        here = Path(ref["path"])
+        if name is None or here.is_file() and here.stat().st_size == size:
+            continue
+        out = cache_root() / "media" / ref["sha256"][:16] / name
+        if not out.is_file() or out.stat().st_size != size:
+            container.extract(path, ref["sha256"], out)
+        ref["path"] = str(out).replace("\\", "/")
     return project
+
+
+def convert(path: Path) -> Path:
+    """Makes a project of the first kind (a ZIP without the recording) one with everything inside. It is written beside, read
+    again, and only then takes the place of the old one."""
+    path = project_path(path)
+    if not container.is_zip(path):
+        return path
+    old = container.entries(path)
+    beside = path.with_name(path.name + ".new")
+    beside.unlink(missing_ok=True)
+    container.new(beside)
+    with container.opened(beside, write=True) as db:
+        for name, data in old.items():
+            container.put(db, name, data)
+        _embed(db, json.loads(old[PROJECT_ENTRY]))
+    if container.entries(beside) != old:
+        beside.unlink()
+        raise InvalidProject(f"{path.name} could not be converted: it stays as it was")
+    os.replace(beside, path)
+    return path
+
+
+def _embed(db: Any, project: dict[str, Any]) -> bool:
+    """Puts inside the files that are not yet, and takes away those no longer used (then True). A file that is not where it was
+    stays outside."""
+    for ref in _files(project):
+        if not container.holds(db, ref["sha256"]) and Path(ref["path"]).is_file():
+            container.embed(db, Path(ref["path"]), ref["sha256"])
+    return container.keep_only(db, {ref["sha256"] for ref in _files(project)})
 
 
 _KEEP = object()
@@ -192,31 +248,39 @@ def save(path: Path, project: dict[str, Any], expected_revision: int | None, cov
          score_map: dict[str, Any] | None = None) -> dict[str, Any]:
     """Validates and writes the project file, raising its revision. With `expected_revision`, refuses to
     overwrite a newer save (optimistic locking, as in api.md). `cover`: keep the stored one (default), a new
-    (entry name, bytes), or None to remove it. `score_map`: a new one (else the stored one stays). The file is replaced at once, never left half written."""
+    (entry name, bytes), or None to remove it. `score_map`: a new one (else the stored one stays). All is kept at once or not at all."""
     path = project_path(path)
-    kept = None
-    if path.exists():
-        current, kept = _read_zip(path)
-        score_map = score_map or read_score_map(path)
-        if expected_revision is not None and current.get("revision", 0) != expected_revision:
-            raise RevisionConflict(f"the project is at revision {current.get('revision', 0)}, not {expected_revision}")
-        project = {**project, "revision": current.get("revision", 0) + 1}
-    else:
-        project = {**project, "revision": project.get("revision", 0)}
-    entry = kept if cover is _KEEP else cover
-    project = {**project, "inputs": {k: v for k, v in project["inputs"].items() if k != "cover"}}
-    if entry:
-        project["inputs"]["cover"] = _cover_ref(entry)
-    validate(project)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr(PROJECT_ENTRY, json.dumps(project, ensure_ascii=False, indent=1) + "\n")
+    fresh = not path.exists()
+    target = path.with_name(path.name + ".new") if fresh else convert(path)
+    if fresh:
+        target.unlink(missing_ok=True)
+        container.new(target)
+    with container.opened(target, write=True) as db:
+        row = db.execute("SELECT data FROM entries WHERE name = ?", (PROJECT_ENTRY,)).fetchone()
+        revision = json.loads(row[0]).get("revision", 0) if row else None
+        if revision is not None and expected_revision is not None and revision != expected_revision:
+            raise RevisionConflict(f"the project is at revision {revision}, not {expected_revision}")
+        if cover is _KEEP:
+            entry = db.execute("SELECT name, data FROM entries WHERE name GLOB 'cover.*'").fetchone()
+        else:
+            entry = cover
+            db.execute("DELETE FROM entries WHERE name GLOB 'cover.*'")
+            if entry:
+                container.put(db, *entry)
+        project = {**project, "revision": project.get("revision", 0) if revision is None else revision + 1,
+                   "inputs": {k: v for k, v in project["inputs"].items() if k != "cover"}}
         if entry:
-            z.writestr(entry[0], entry[1], compress_type=zipfile.ZIP_STORED)
+            project["inputs"]["cover"] = _cover_ref(entry)
+        validate(project)
+        container.put(db, PROJECT_ENTRY, (json.dumps(project, ensure_ascii=False, indent=1) + "\n").encode())
         if score_map:
-            z.writestr(MAP_ENTRY, json.dumps(score_map, separators=(",", ":")))
-    os.replace(tmp, path)
+            container.put(db, MAP_ENTRY, _packed(score_map))
+        left = _embed(db, project)
+    if left:
+        container.shrink(target)
+    if fresh:
+        os.replace(target, path)
     return project
 
 

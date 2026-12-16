@@ -58,8 +58,12 @@ def test_the_bars_that_sound_have_their_place_on_the_page():
     count = len(score.bars)
     rows = np.array([k for k in range(count * 4) if not 4 * 4 <= k < 6 * 4])  # bars 4 and 5 are not played
     found = shown.bars(score, follow.Walk(rows, np.ones(len(rows))))
-    assert len(found) == count - 2 and found[0][:2] == [0.0, 1] and found[-1][1] == 3
-    assert [b[0] for b in found] == sorted(b[0] for b in found)
+    assert len(found) == count and found[0][:2] == [0.0, 1] and found[-1][1] == 3
+    assert [k for k, b in enumerate(found) if b[0] is None] == [4, 5]
+    heard = [b[0] for b in found if b[0] is not None]
+    assert heard == sorted(heard)
+    score.announced = {(0, 0, score.bars[3].x0)}  # a courtesy sign after the last barline of the first page
+    assert len(shown.bars(score, follow.Walk(rows, np.ones(len(rows))))) == count - 1
     time, page, left, top, right, bottom = found[1]
     assert (time, page) == (2.0, 1) and (left, right) == pytest.approx((300 / 1100, 550 / 1100), abs=1e-3)
     assert (top, bottom) == pytest.approx((100 / 800, 364 / 800), abs=1e-3)
@@ -149,7 +153,7 @@ def test_sections_get_their_names():
 
 @pytest.mark.parametrize("printed, written", [("All°assai", "Allegro assai"), ("And'emaestoso", "Andante maestoso"),
                                               ("Allegro con brio ♩ = 120", "Allegro con brio"), ("Tempo di Menuetto", "Tempo di minuetto"),
-                                              ("Molto all'", "Molto all'"), ("", None)])
+                                              ("Molto all'", "Molto all'"), ("", None), ("Andante sostenuto j", "Andante sostenuto"), ("Vivace jd", "Vivace")])
 def test_tempos_as_titles_write_them(printed, written):
     assert assemble.tidy_tempo(printed) == written
 

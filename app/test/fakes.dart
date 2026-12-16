@@ -108,6 +108,15 @@ class FakeEngine extends EngineApi {
   @override
   Future<Map<String, dynamic>> setScore(String id, String path) async => project;
   @override
+  Future<List<String>> playable(String id) async => [for (final f in project['inputs']['audio'] as List) '${f['path']}'];
+  final corrections = <Map<String, dynamic>>[];
+  @override
+  Future<Map<String, dynamic>> correctBar(String id, Map<String, dynamic> correction) async {
+    correction['op'] == 'undo' ? corrections.removeLast() : corrections.add(correction);
+    return {...await score(id), 'edits': corrections.length};
+  }
+
+  @override
   Future<String> startFollow(String id) async {
     followed = true;
     return 'follow1';

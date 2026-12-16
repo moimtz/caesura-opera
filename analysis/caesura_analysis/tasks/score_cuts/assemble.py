@@ -74,7 +74,10 @@ def tidy_tempo(text: str | None) -> str | None:
             text = re.sub(pattern, full, text)
     text = re.sub(r"[^a-zà-ÿ' ]", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
-    return text.capitalize() or None
+    words = text.split()
+    while len(words) > 1 and len(words[-1]) <= 2:  # what was left of the metronome: "Andante sostenuto j"
+        words.pop()
+    return " ".join(words).capitalize() or None
 
 
 def sections(score: Score, w: follow.Walk, cuts: list[Cut], duration: float, language: str = "it") -> dict[str, Any]:

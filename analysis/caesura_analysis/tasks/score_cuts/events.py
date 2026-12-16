@@ -51,6 +51,8 @@ class Score:
     cast: list[str] = field(default_factory=list)  # as the score lists it, if it does
     sheets: dict[int, tuple[int, int, dict[int, tuple[int, int]]]] = field(default_factory=dict)
     # ^ of each page: its width, its height, and the top and bottom of its systems
+    announced: set[tuple[int, int, int]] = field(default_factory=set)
+    # ^ page, system and x of the courtesy signs (score/changes.py): what follows that barline is not a bar
 
 
 def from_the_music(maps: list[PageMap]) -> list[PageMap]:

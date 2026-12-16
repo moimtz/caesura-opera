@@ -63,7 +63,10 @@ class OperaController extends ChangeNotifier {
     if (scorePath == null) return notifyListeners();
     try {
       final found = ScoreData(await engine.score(id!));
-      if (projectId == id) score = found;
+      if (projectId == id) {
+        score = found;
+        if (!found.followed) unawaited(_followScore());
+      }
     } on EngineError catch (e) {
       if (e.code == 'unreachable') return _fail(e);
       if (projectId == id) scoreProblem = e.message;
@@ -76,13 +79,30 @@ class OperaController extends ChangeNotifier {
     if (error == null) await _loadScore();
   }
 
-  /// Finds which bar of the score sounds at each moment (the cuts stay as they are).
-  Future<void> followScore() => _guard(() async {
-        final id = await engine.startFollow(projectId!);
-        followJob = {'id': id, 'progress': 0.0, 'message': ''};
-        _followPoll?.cancel();
-        _followPoll = Timer.periodic(const Duration(milliseconds: 500), (_) => _askFollow(id));
-      });
+  /// Finds which bar of the score sounds at each moment, by itself, the first time that a project with a score is open.
+  Future<void> _followScore() async {
+    final id = projectId;
+    if (id == null || followJob != null || score == null || score!.followed) return;
+    try {
+      final job = await engine.startFollow(id);
+      if (projectId != id) return;
+      followJob = {'id': job, 'progress': 0.0, 'message': ''};
+      _followPoll?.cancel();
+      _followPoll = Timer.periodic(const Duration(milliseconds: 500), (_) => _askFollow(job));
+    } on EngineError catch (e) {
+      if (!e.isConflict) return _fail(e);
+      // another analysis is under way: when it ends
+      _followPoll?.cancel();
+      _followPoll = Timer(const Duration(seconds: 5), _followScore);
+    }
+    notifyListeners();
+  }
+
+  /// Corrects a bar of the score on its page; false if it cannot be done (the reason is shown).
+  Future<bool> correctBar(Map<String, dynamic> correction) async {
+    await _guard(() async => score = ScoreData({'pages': score!.pages, ...await engine.correctBar(projectId!, correction)}));
+    return error == null;
+  }
 
   Future<void> _askFollow(String id) async {
     try {
@@ -92,8 +112,6 @@ class OperaController extends ChangeNotifier {
         _endFollow();
         if (j['status'] == 'error') error = '${j['error']}';
         if (j['status'] == 'done') {
-          final (_, json) = await engine.openProject(path!); // its revision has grown
-          project = ProjectView(json);
           await _loadScore();
         }
       } else {
@@ -112,7 +130,8 @@ class OperaController extends ChangeNotifier {
   }
 
   Future<void> cancelFollow() async {
-    if (followJob != null) await engine.cancelJob(followJob!['id'] as String);
+    final id = followJob?['id'] as String?;
+    if (id != null) await engine.cancelJob(id).catchError((_) {});
   }
 
   // ------------------------------------------------------------------ the visible part of the audio
@@ -195,18 +214,40 @@ class OperaController extends ChangeNotifier {
     projectId = id;
     path = projectPath;
     project = ProjectView(json);
-    player.load(project!.audio);
     selectedId = project!.sections.firstOrNull?.id;
     position = selected?.start ?? 0;
     overview = null;
+    unawaited(cancelFollow()); // of the project that was open
     _endFollow();
     _playedFrom = position;
     viewStart = 0;
     viewSpan = viewWidth > 0 ? project!.duration : null;
     await _refreshNames();
     notifyListeners();
+    unawaited(_loadSound());
     unawaited(_loadOverview());
     unawaited(_loadScore());
+  }
+
+  bool soundReady = false; // false while the recording is converted to something that the player opens
+
+  Future<void> _loadSound() async {
+    final id = projectId;
+    soundReady = false;
+    player.load(const []);
+    try {
+      final files = await engine.playable(id!);
+      if (projectId != id) return;
+      player.load([for (final (i, f) in project!.audio.indexed) {...f, 'path': files[i]}]);
+      await player.seek(position);
+      soundReady = true;
+      notifyListeners();
+    } on EngineError catch (e) {
+      _fail(e);
+    } on Exception catch (e) {
+      error = '$e';
+      notifyListeners();
+    }
   }
 
   Future<void> _loadOverview() async {
@@ -239,6 +280,7 @@ class OperaController extends ChangeNotifier {
       });
 
   void close() {
+    unawaited(cancelFollow());
     _endFollow();
     score = null;
     scoreProblem = null;
@@ -280,11 +322,14 @@ class OperaController extends ChangeNotifier {
   Future<void> startManual() => edit({'op': 'start_manual'});
 
   /// M: cuts the section under the cursor at the cursor; selects the new second part.
-  Future<void> splitAtCursor() async {
-    final s = project?.at(position);
+  Future<void> splitAtCursor() => cutAt(position);
+
+  /// Cuts the section that sounds at a moment. `snap`: at the pause beside it, for a cut made on the score.
+  Future<void> cutAt(double time, {bool snap = false}) async {
+    final s = project?.at(time);
     if (s == null) return;
     final before = {for (final x in project!.sections) x.id};
-    if (await edit({'op': 'split', 'section': s.id, 'time': position})) {
+    if (await edit({'op': 'split', 'section': s.id, 'time': time, if (snap) 'snap': true})) {
       selectedId = project!.sections.firstWhere((x) => !before.contains(x.id), orElse: () => s).id;
       notifyListeners();
     }
@@ -292,7 +337,8 @@ class OperaController extends ChangeNotifier {
 
   Future<void> mergeNext(String id) => edit({'op': 'merge_next', 'section': id});
   Future<void> newAct(String id) => edit({'op': 'new_act', 'section': id});
-  Future<void> moveCut(String id, String edge, double time) => edit({'op': 'move_cut', 'section': id, 'edge': edge, 'time': time});
+  Future<void> moveCut(String id, String edge, double time, {bool snap = false}) =>
+      edit({'op': 'move_cut', 'section': id, 'edge': edge, 'time': time, if (snap) 'snap': true});
   Future<void> setNumber(String id, String? label) => edit({'op': 'set_number', 'section': id, 'label': label});
   Future<void> setSection(String id, Map<String, dynamic> fields) => edit({'op': 'set_section', 'section': id, 'fields': fields});
   Future<void> setWork(Map<String, dynamic> fields) => edit({'op': 'set_work', 'fields': fields});
@@ -350,6 +396,7 @@ class OperaController extends ChangeNotifier {
   }
 
   Future<void> togglePlay() async {
+    if (!soundReady) return;
     if (!player.playing) _playedFrom = position;
     try {
       player.playing ? await player.pause() : await player.play();

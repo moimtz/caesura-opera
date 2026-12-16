@@ -19,6 +19,10 @@ from caesura_engine.project.edit import flatten
 from caesura_engine.project.store import plain, value
 
 
+# it takes all the processors for minutes: what the user does meanwhile goes first
+_IN_THE_BACKGROUND = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS} if os.name == "nt" else {}
+
+
 class AnalysisError(RuntimeError):
     pass
 
@@ -102,7 +106,7 @@ def analyse(project: dict[str, Any], job: Job, follow: bool = False) -> dict[str
             "score": {"path": score["path"]} if score and score.get("format") == "pdf" else None,
             "language": project["work"]["language"], "follow": follow}, ensure_ascii=False), encoding="utf-8")
         process = subprocess.Popen(command(source, target), cwd=folder(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   text=True, encoding="utf-8", errors="replace", **_NO_WINDOW)
+                                   text=True, encoding="utf-8", errors="replace", **_IN_THE_BACKGROUND)
         over = threading.Event()
 
         def watch() -> None:
@@ -152,10 +156,13 @@ def has_manual_cuts(project: dict[str, Any]) -> bool:
         for f in parts for k in ("start", "title", "incipit"))
 
 
-def score_map(project: dict[str, Any], result: dict[str, Any]) -> dict[str, Any] | None:
-    """What the project keeps of the following: the bars, and the score they are of."""
+def score_map(project: dict[str, Any], result: dict[str, Any], before: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What the project keeps of the following: the bars, the score they are of, and the corrections made by hand."""
     score = project["inputs"].get("score")
-    return {"score": score["sha256"], "bars": result["bars"]} if score and result.get("bars") else None
+    if not score or not result.get("bars"):
+        return None
+    edits = before.get("edits", []) if before and before["score"] == score["sha256"] else []
+    return {"score": score["sha256"], "bars": result["bars"], "edits": edits}
 
 
 def put_result(project: dict[str, Any], result: dict[str, Any]) -> None:

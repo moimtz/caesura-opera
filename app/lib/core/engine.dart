@@ -26,6 +26,9 @@ abstract class EngineApi {
   Future<List<Map<String, dynamic>>> naming(String id);
   Future<Map<String, dynamic>> tagSuggestions(String id);
   Future<Map<String, dynamic>> overview(String id);
+
+  /// The files to play, one for each input (a format that the player does not open is converted the first time).
+  Future<List<String>> playable(String id);
   Future<Map<String, dynamic>> people(String query, String? library);
   Future<Map<String, dynamic>> exportPlan(String id, String destination, Map<String, dynamic> options);
   Future<String> startExport(String id, String destination, Map<String, dynamic> options, Map<String, String> decisions);
@@ -36,6 +39,9 @@ abstract class EngineApi {
   /// The pages of the project's score and the bar that sounds at each moment: {pages, bars}.
   Future<Map<String, dynamic>> score(String id);
   Future<Map<String, dynamic>> setScore(String id, String path);
+
+  /// Corrects a bar: {op: time | split | join | undo, page, x, y, time}. Answers {bars, edits}.
+  Future<Map<String, dynamic>> correctBar(String id, Map<String, dynamic> correction);
 
   /// Finds which bar sounds at each moment, without touching the cuts (a job).
   Future<String> startFollow(String id);
@@ -102,7 +108,8 @@ class HttpEngine extends EngineApi {
 
   @override
   Future<(String, Map<String, dynamic>)> openProject(String path) async {
-    final d = _map(await _send('POST', '/projects/open', {'path': path}));
+    // an old project takes its recording inside the first time it is opened
+    final d = _map(await _send('POST', '/projects/open', {'path': path}, const Duration(minutes: 10)));
     return (d['id'] as String, _map(d['project']));
   }
 
@@ -124,6 +131,10 @@ class HttpEngine extends EngineApi {
   @override
   Future<Map<String, dynamic>> overview(String id) async =>
       _map(await _send('GET', '/projects/$id/audio/overview', null, const Duration(minutes: 10)));
+
+  @override
+  Future<List<String>> playable(String id) async =>
+      [for (final f in _map(await _send('GET', '/projects/$id/audio/playable', null, const Duration(minutes: 20)))['files'] as List) '$f'];
 
   @override
   Future<Map<String, dynamic>> people(String query, String? library) async {
@@ -155,6 +166,10 @@ class HttpEngine extends EngineApi {
   @override
   Future<Map<String, dynamic>> setScore(String id, String path) async =>
       _map(await _send('POST', '/projects/$id/score', {'path': path}, const Duration(minutes: 2)));
+
+  @override
+  Future<Map<String, dynamic>> correctBar(String id, Map<String, dynamic> correction) async =>
+      _map(await _send('POST', '/projects/$id/score/bars', correction));
 
   @override
   Future<String> startFollow(String id) async => _map(await _send('POST', '/projects/$id/follow'))['job'] as String;

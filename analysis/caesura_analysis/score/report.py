@@ -9,7 +9,8 @@ import json
 from pathlib import Path
 
 from caesura_analysis import REPO_ROOT
-from caesura_analysis.score import pages
+from caesura_analysis.score import changes, doublebars, pages
+from caesura_analysis.score.changes import Change
 from caesura_analysis.score.instruments import NAMES_ES
 from caesura_analysis.score.layout import PageMap, StaffMap
 
@@ -85,7 +86,17 @@ def _svg(pm: PageMap, scale: float) -> str:
     return "\n".join(parts)
 
 
+def _changes(found: list[Change]) -> str:
+    """The new keys and times of a page, in words."""
+    out = []
+    for c in found:
+        key = None if c.key is None else "sin alteraciones" if not c.key else f"{abs(c.key)} {'sostenidos' if c.key > 0 else 'bemoles'}"
+        out.append(f"sistema {c.system + 1}: {' y '.join(x for x in (key, c.time) if x)}{' (de cortesía)' if c.courtesy else ''}")
+    return " · ".join(out)
+
+
 def write(pdf: str, maps: list[PageMap], name: str, dpi: int = 90) -> Path:
+    found = changes.find(pdf, maps, doublebars.find(pdf, maps))
     out = REPO_ROOT / "data" / "analysis" / name
     (out / "pages").mkdir(parents=True, exist_ok=True)
     for pm in maps:
@@ -112,6 +123,7 @@ def write(pdf: str, maps: list[PageMap], name: str, dpi: int = 90) -> Path:
 <section id="p{pm.page + 1}">
   <h2>Página {pm.page + 1}{f" (impresa {pm.number})" if pm.number else ""}</h2>
   <p class="summary">{systems or "sin pentagramas"}</p>
+  {f'<p class="summary">Cambios de armadura o compás: {_changes(found[pm.page])}</p>' if found[pm.page] else ""}
   <details><summary>Qué toca o canta cada pentagrama</summary><ol>{staves}</ol></details>
   <div class="page">
     <div class="pic" style="width:{w:.0f}px;height:{h:.0f}px">

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from caesura_analysis.evaluation import metrics, reference
-from caesura_analysis.score import doublebars, music, pages, structure
+from caesura_analysis.score import changes, doublebars, music, pages, structure
 from caesura_analysis.tasks.audio_cuts import candidates, features
 from caesura_analysis.tasks.audio_cuts import train as audio_train
 from caesura_analysis.tasks.audio_cuts.ranker import Model
@@ -26,7 +26,10 @@ def read_score(pdf: str, report: Report) -> events.Score:
     maps = music.map_pages(pdf, chosen, notes="heads",
                            progress=lambda done, total: report(0.95 * done / total, f"score page {done} of {total}"))
     report(0.96, "reading the index")
-    return events.read(maps, doublebars.find(pdf, maps), structure.run(pdf))
+    doubles = doublebars.find(pdf, maps)
+    score = events.read(maps, doubles, structure.run(pdf))
+    score.announced = {(page, c.system, c.x) for page, own in changes.find(pdf, maps, doubles).items() for c in own if c.courtesy}
+    return score
 
 
 def follow_on(score: events.Score, frames: features.Frames, heard=None) -> tuple[follow.Walk, int]:

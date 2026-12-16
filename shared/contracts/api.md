@@ -12,7 +12,11 @@ relayed to the analysis service (`analysis_tasks.md`); the app never calls that 
 - Times are seconds (float) on the work timeline, as in `project.schema.json`.
 - Errors: `{"error": "<code>", "message": "<English text>"}` with 400 (bad request), 404 (unknown id),
   409 (revision conflict) or 503 (the analysis service is not available). The app translates `<code>`.
-- A project is one file, `<name>.csra` (a ZIP with `project.json` and the cover). It is opened (or created) once
+- A project is one file, `<name>.csra`, with everything inside: an SQLite database with `project.json`, the cover, the bars of
+  the score in time, the recording and the score as they were given (of a video, only its sound). The paths of the project
+  are those of the original files while they are where they were; else the engine takes them out of the project into the
+  cache, and answers with those paths. The first projects (ZIP files without the recording) are converted when they are opened.
+  It is opened (or created) once
   per engine run; the answer gives its `<id>` (12 hex characters, from the file's path), used in every other route.
 - Pictures of the audio (overview, tiles) are cached in the user's cache folder (`%LOCALAPPDATA%\\caesura-opera\\cache`),
   keyed by the audio's hashes, not in the project. After the engine restarts, the app opens it again.
@@ -92,6 +96,9 @@ it); **409** when the revision is old.
 | `set_singers` | `section`, `names` | The singers by name; a new name joins the cast |
 | `set_cast` | `cast` | The whole cast in order: `[{name, possessive?, lrc_label?}]` (ids are made from the names) |
 
+With `"snap": true`, the `time` of `split` and `move_cut` goes to the pause beside it (1.5 s to each side), if there is one:
+for the cuts made on the score, whose bars are timed to half a second.
+
 Sections are never shorter than half a second.
 
 ### `POST /projects/<id>/cover`
@@ -124,6 +131,12 @@ Playback: the app plays the input files itself (same PC), one after the other, u
 
 RMS energy of the whole work for the overview bar: `{"hop": 0.5, "rms": [0.01, 0.2, ...]}` (one value per `hop`
 seconds, 0–1).
+
+### `GET /projects/<id>/audio/playable`
+
+`{"files": ["<path>", ...]}`: the files that the app plays, one for each input. They are the same files, except for the formats
+that the player of Windows does not open (Opus, Vorbis): those are converted without loss to the cache the first time, about a
+minute for an opera.
 
 ### `GET /projects/<id>/audio/tiles/<layer>/<zoom>/<index>.png`
 
@@ -173,13 +186,26 @@ The section's `.lrc` text (`text/plain; charset=utf-8`), exactly as the export w
 
 ### `GET /projects/<id>/score`
 
-`{"pages": 496, "bars": [[time, page, left, top, right, bottom], ...]}`: the bar that sounds at each moment (pages from 1, sides
-as shares of the page). `bars` is empty until the recording has been followed on this score (by the automatic cuts or by
-`follow`); it is kept in the project file. **404** `no_score` or `score_missing` (the PDF was moved).
+`{"pages": 496, "edits": 2, "bars": [[time, page, left, top, right, bottom, corrected], ...]}`: every bar in order, and when it
+sounds (pages from 1, sides as shares of the page; `time` is null if it was not heard, `corrected` is 1 if its time was set by
+hand). `bars` is empty until the recording has been followed on this score (by the automatic cuts or by `follow`); it is kept in
+the project file. **404** `no_score` or `score_missing` (the PDF was moved).
 
 ### `POST /projects/<id>/score`
 
 `{"path": "<PDF>"}` sets the score. **200** the project.
+
+### `POST /projects/<id>/score/bars`
+
+Corrects a bar, found by a point of its page: `{"op": ..., "page": 84, "x": 0.4, "y": 0.2}`. **200** `{"bars": [...], "edits": n}`;
+**400** `bad_edit` with a reason. The corrections are kept apart from the bars and outlive a new analysis of the same score.
+
+| `op` | Effect |
+|---|---|
+| `time` (with `time`) | The bar begins at that moment; those near it move with it, less the further they are |
+| `split` | There is a barline at that point |
+| `join` | There is no barline between that bar and the next one of its system |
+| `undo`, `clear` | Takes away the last correction, or all |
 
 ### `GET /projects/<id>/score/pages/<n>.png`
 
@@ -187,7 +213,8 @@ The picture of a page. The next ones are drawn at the same time, so that turning
 
 ### `POST /projects/<id>/follow`
 
-Finds the bar that sounds at each moment without touching the cuts: **202** `{"job": "..."}`. **409** `busy`.
+Finds the bar that sounds at each moment without touching the cuts or the revision: **202** `{"job": "..."}`. **409** `busy`. The
+app asks for it by itself when a project with a score is created. The automatic cuts stop it and take its place.
 
 ## Analyses and jobs
 
