@@ -35,11 +35,52 @@ def python() -> Path | None:
     return None
 
 
-def command(source: Path, target: Path) -> list[str]:
+def _program(*arguments: str) -> list[str]:
     found = python()
     if found is None:
         raise AnalysisError(f"the analysis is not installed: there is no .venv in {folder()}")
-    return [str(found), "-m", "caesura_analysis", "auto", "--input", str(source), "--output", str(target)]
+    return [str(found), "-m", "caesura_analysis", *arguments]
+
+
+def command(source: Path, target: Path) -> list[str]:
+    return _program("auto", "--input", str(source), "--output", str(target))
+
+
+def pages_command(pdf: str, pages: list[int]) -> list[str]:
+    return _program("pages", pdf, "--pages", ",".join(map(str, pages)))
+
+
+AHEAD = 3  # pages drawn after the one that is asked for, so that turning the page is immediate
+
+
+class ScorePages:
+    """The pictures of the pages of a score, drawn by the analysis and kept by it; here, where each one is."""
+
+    def __init__(self) -> None:
+        self._known: dict[str, dict[str, Any]] = {}
+        self._lock = threading.Lock()  # one program at a time: the next request finds the pages ready
+
+    def _ask(self, score: dict[str, Any], pages: list[int]) -> dict[str, Any]:
+        done = subprocess.run(pages_command(score["path"], pages), cwd=folder(), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", **_NO_WINDOW)
+        if done.returncode != 0:
+            raise AnalysisError("the score cannot be read: " + (done.stderr.strip().splitlines() or ["?"])[-1])
+        said = json.loads(done.stdout.strip().splitlines()[-1])
+        known = self._known.setdefault(score["sha256"], {"count": said["count"], "files": {}})
+        known["files"].update({int(p): Path(f) for p, f in said["files"].items()})
+        return known
+
+    def count(self, score: dict[str, Any]) -> int:
+        with self._lock:
+            return (self._known.get(score["sha256"]) or self._ask(score, []))["count"]
+
+    def file(self, score: dict[str, Any], page: int) -> Path | None:
+        with self._lock:
+            known = self._known.get(score["sha256"], {"files": {}})
+            found = known["files"].get(page)
+            if found is None or not found.exists():
+                found = self._ask(score, [p for p in range(max(1, page - 1), page + AHEAD + 1)])["files"].get(page)
+            return found
 
 
 def _stop(process: subprocess.Popen) -> None:
@@ -50,15 +91,16 @@ def _stop(process: subprocess.Popen) -> None:
         process.kill()
 
 
-def analyse(project: dict[str, Any], job: Job) -> dict[str, Any]:
-    """The sections of a project's audio (and score), as the analysis gives them."""
+def analyse(project: dict[str, Any], job: Job, follow: bool = False) -> dict[str, Any]:
+    """The sections of a project's audio (and score), as the analysis gives them. With `follow`, only which bar sounds
+    at each moment."""
     with tempfile.TemporaryDirectory(prefix="caesura-") as place:
         source, target = Path(place) / "in.json", Path(place) / "out.json"
         score = project["inputs"].get("score")
         source.write_text(json.dumps({
             "files": [{"path": a["path"], "duration": a["duration"]} for a in project["inputs"]["audio"]],
             "score": {"path": score["path"]} if score and score.get("format") == "pdf" else None,
-            "language": project["work"]["language"]}, ensure_ascii=False), encoding="utf-8")
+            "language": project["work"]["language"], "follow": follow}, ensure_ascii=False), encoding="utf-8")
         process = subprocess.Popen(command(source, target), cwd=folder(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    text=True, encoding="utf-8", errors="replace", **_NO_WINDOW)
         over = threading.Event()
@@ -108,6 +150,12 @@ def has_manual_cuts(project: dict[str, Any]) -> bool:
     return len(parts) > 1 and any(
         isinstance(f.section.get(k), dict) and f.section[k].get("source") == "manual" and plain(f.section[k]) not in (None, "")
         for f in parts for k in ("start", "title", "incipit"))
+
+
+def score_map(project: dict[str, Any], result: dict[str, Any]) -> dict[str, Any] | None:
+    """What the project keeps of the following: the bars, and the score they are of."""
+    score = project["inputs"].get("score")
+    return {"score": score["sha256"], "bars": result["bars"]} if score and result.get("bars") else None
 
 
 def put_result(project: dict[str, Any], result: dict[str, Any]) -> None:

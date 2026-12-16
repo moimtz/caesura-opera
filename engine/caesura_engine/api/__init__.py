@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Query
-from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 
 from caesura_engine import __version__, analysis
 from caesura_engine.api.jobs import Jobs
@@ -23,7 +23,7 @@ from caesura_engine.naming.people import complete, scan_index
 from caesura_engine.naming.people import proposal
 from caesura_engine.project import (
     EditError, InvalidProject, RevisionConflict, acts_from_labels, apply, cache_root, cover_file, create, load,
-    project_path, read_cover, read_labels, save, set_cover,
+    project_path, read_cover, read_labels, read_score_map, save, set_cover,
 )
 from caesura_engine.views import ZOOMS, overview, tile
 
@@ -47,6 +47,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="caesura-opera engine", version=__version__)
     projects: dict[str, Path] = {}
     jobs = Jobs()
+    score_pages = analysis.ScorePages()
     people_cache: dict[str, dict[str, list[str]]] = {}
 
     @app.exception_handler(HTTPException)
@@ -70,9 +71,9 @@ def create_app() -> FastAPI:
         except InvalidProject as e:
             raise _error(400, "invalid_project", str(e)) from e
 
-    def write(pid: str, project: dict[str, Any], revision: int | None) -> dict[str, Any]:
+    def write(pid: str, project: dict[str, Any], revision: int | None, score_map: dict[str, Any] | None = None) -> dict[str, Any]:
         try:
-            return save(path_of(pid), project, expected_revision=revision)
+            return save(path_of(pid), project, expected_revision=revision, score_map=score_map)
         except RevisionConflict as e:
             raise _error(409, "revision_conflict", str(e)) from e
         except InvalidProject as e:
@@ -254,13 +255,71 @@ def create_app() -> FastAPI:
         job = jobs.start("export", lambda j: run(project, plan, decisions, progress=j.report, cover_image=cover))
         return JSONResponse({"job": job.id}, status_code=202)
 
+    # ------------------------------------------------------------------ the score
+    def score_of(project: dict[str, Any]) -> dict[str, Any]:
+        score = project["inputs"].get("score")
+        if not score or score["format"] != "pdf":
+            raise _error(404, "no_score", "the project has no score in PDF")
+        if not Path(score["path"]).is_file():
+            raise _error(404, "score_missing", f"the score is not there any more: {score['path']}")
+        return score
+
+    @app.get("/projects/{pid}/score")
+    def get_score(pid: str) -> dict[str, Any]:
+        """How many pages the score has and, once it has been followed, the bar that sounds at each moment."""
+        score = score_of(read(pid))
+        try:
+            pages = score_pages.count(score)
+        except analysis.AnalysisError as e:
+            raise _error(503, "analysis", str(e)) from e
+        kept = read_score_map(path_of(pid))
+        return {"pages": pages, "bars": kept["bars"] if kept and kept["score"] == score["sha256"] else []}
+
+    @app.post("/projects/{pid}/score")
+    def put_score(pid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        """Sets the score of the project."""
+        project = read(pid)
+        try:
+            analysis.set_score(project, Path(body["path"]))
+        except analysis.AnalysisError as e:
+            raise _error(400, "bad_input", str(e)) from e
+        return write(pid, project, project["revision"])
+
+    @app.get("/projects/{pid}/score/pages/{page}.png")
+    def get_score_page(pid: str, page: int) -> Response:
+        try:
+            found = score_pages.file(score_of(read(pid)), page)
+        except analysis.AnalysisError as e:
+            raise _error(503, "analysis", str(e)) from e
+        if found is None:
+            raise _error(404, "no_page", f"the score has no page {page}")
+        return FileResponse(found, media_type="image/png")
+
+    def not_busy() -> None:
+        if any(j.kind in ("auto", "follow") and j.status in ("queued", "running") for j in jobs.all()):
+            raise _error(409, "busy", "there is an analysis under way already")
+
+    @app.post("/projects/{pid}/follow", status_code=202)
+    def follow(pid: str) -> dict[str, Any]:
+        """Finds which bar of the score sounds at each moment, without touching the cuts (a job)."""
+        project = read(pid)
+        score_of(project)
+        not_busy()
+
+        def work(job) -> dict[str, Any]:
+            result = analysis.analyse(project, job, follow=True)
+            current = read(pid)
+            write(pid, current, current["revision"], analysis.score_map(project, result))
+            return {"bars": len(result.get("bars") or [])}
+
+        return {"job": jobs.start("follow", work).id}
+
     # ------------------------------------------------------------------ automatic cuts
     @app.post("/projects/{pid}/auto", status_code=202)
     def automatic_cuts(pid: str, body: dict[str, Any] = Body(default={})) -> dict[str, Any]:
         """Cuts and names the work from its audio and its full score (a job). `score`: a PDF to add to the project."""
         project = read(pid)
-        if any(j.kind == "auto" and j.status in ("queued", "running") for j in jobs.all()):
-            raise _error(409, "busy", "there are automatic cuts under way already")
+        not_busy()
         if analysis.has_manual_cuts(project) and not body.get("replace"):
             raise _error(400, "has_cuts", "the project has cuts made by hand: they would be replaced")
         if body.get("score"):
@@ -274,7 +333,7 @@ def create_app() -> FastAPI:
             result = analysis.analyse(project, job)
             current = read(pid)  # its names and tags may have changed meanwhile
             analysis.put_result(current, result)
-            saved = write(pid, current, current["revision"])
+            saved = write(pid, current, current["revision"], analysis.score_map(project, result))
             return {"sections": sum(len(n["sections"]) for a in saved["acts"] for n in a["numbers"]),
                     "used_score": bool(result.get("used_score"))}
 

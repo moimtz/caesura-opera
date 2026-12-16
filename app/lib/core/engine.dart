@@ -32,6 +32,13 @@ abstract class EngineApi {
 
   /// Cuts and names the work by itself (a job). `score`: a PDF to add to the project; `replace`: also over manual cuts.
   Future<String> startAutoCuts(String id, {String? score, bool replace = false});
+
+  /// The pages of the project's score and the bar that sounds at each moment: {pages, bars}.
+  Future<Map<String, dynamic>> score(String id);
+  Future<Map<String, dynamic>> setScore(String id, String path);
+
+  /// Finds which bar sounds at each moment, without touching the cuts (a job).
+  Future<String> startFollow(String id);
   Future<Map<String, dynamic>> job(String jobId);
   Future<void> cancelJob(String jobId);
 
@@ -45,6 +52,9 @@ abstract class EngineApi {
 
   /// URL of the project's cover (changes with the revision, so a new cover is not taken from the image cache).
   String coverUrl(String id, int revision) => '$baseUrl/projects/$id/cover?rev=$revision';
+
+  /// URL of the picture of a page of the score (from 1). `score` tells one score from another to the image cache.
+  String scorePageUrl(String id, int page, String score) => '$baseUrl/projects/$id/score/pages/$page.png?score=$score';
 
   /// URL of an image tile of the audio (spectrogram or waveform).
   String tileUrl(String id, String layer, int zoom, int index) => '$baseUrl/projects/$id/audio/tiles/$layer/$zoom/$index.png';
@@ -137,6 +147,17 @@ class HttpEngine extends EngineApi {
     final d = _map(await _send('POST', '/projects/$id/auto', {'score': ?score, 'replace': replace}, const Duration(minutes: 2)));
     return d['job'] as String;
   }
+
+  @override
+  Future<Map<String, dynamic>> score(String id) async =>
+      _map(await _send('GET', '/projects/$id/score', null, const Duration(minutes: 2)));
+
+  @override
+  Future<Map<String, dynamic>> setScore(String id, String path) async =>
+      _map(await _send('POST', '/projects/$id/score', {'path': path}, const Duration(minutes: 2)));
+
+  @override
+  Future<String> startFollow(String id) async => _map(await _send('POST', '/projects/$id/follow'))['job'] as String;
 
   @override
   Future<Map<String, dynamic>> job(String jobId) async => _map(await _send('GET', '/jobs/$jobId'));

@@ -9,6 +9,7 @@
     crossval-score, train-score [references...] --scores <folder>   automatic cuts with the full score: measured leaving
                                    one opera out, or trained and kept. The scores are <folder>/<reference name>.pdf
     auto --input <in.json> --output <out.json>   automatic cuts and names, as the app asks for them; tells its progress
+    pages <score.pdf> [--pages 84,85]   pictures of pages for the app: {"count", "files"} as JSON
     template <reference> <audio...> [--out labels.txt]   the sections of a recording already cut, found in another one
                                    (several files are one after the other); Audacity labels, to import in the app
     structure <score.pdf> [--reference <ref.json>]   the structure read from a full score (and how it matches)
@@ -41,6 +42,9 @@ def main(argv: list[str] | None = None) -> int:
     au = sub.add_parser("auto")
     au.add_argument("--input", type=Path, required=True)
     au.add_argument("--output", type=Path, required=True)
+    pg = sub.add_parser("pages")
+    pg.add_argument("pdf", type=Path)
+    pg.add_argument("--pages", default="")
     te = sub.add_parser("template")
     te.add_argument("reference", type=Path)
     te.add_argument("audio", type=Path, nargs="+")
@@ -54,6 +58,14 @@ def main(argv: list[str] | None = None) -> int:
     cu = sub.add_parser("cuts")
     cu.add_argument("reference", type=Path)
     args = parser.parse_args(argv)
+
+    if args.command == "pages":  # before anything heavy is loaded: the app is waiting for the page
+        from caesura_analysis.score import pages
+
+        count = pages.page_count(str(args.pdf))
+        asked = [int(p) for p in args.pages.split(",") if p]
+        print(json.dumps({"count": count, "files": {p: str(pages.render(str(args.pdf), p - 1)) for p in asked if 0 < p <= count}}))
+        return 0
 
     from caesura_analysis.evaluation import metrics, reference
 

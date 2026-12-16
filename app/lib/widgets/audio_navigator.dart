@@ -13,6 +13,7 @@ const _zooms = [2, 8, 30, 120, 600, 2400]; // seconds per tile (engine/caesura_e
 const _tileWidth = 512.0;
 const kMainViewHeight = 170.0; // the spectrogram
 const _chipRowHeight = 30.0;
+const _cursorRowHeight = 11.0; // the triangle of the cursor
 
 /// Colours of the cuts of the selected section: its start (green) and its end (red), lines and chips.
 const kStartColor = Color(0xFF2EA043);
@@ -79,6 +80,7 @@ class _AudioNavigatorState extends State<AudioNavigator> {
 
         void dragStart(String? edge, double dx) => setState(() {
               _dragEdge = edge;
+              c.draggingCut = edge != null;
               _dragTime = edge == null ? null : t(dx);
               if (edge == null) c.seekTo(t(dx));
             });
@@ -92,6 +94,7 @@ class _AudioNavigatorState extends State<AudioNavigator> {
         void dragEnd() {
           final edge = _dragEdge, time = _dragTime;
           setState(() => _dragEdge = _dragTime = null);
+          c.draggingCut = false;
           if (edge != null && time != null && s != null) c.moveCut(s.id, edge, time);
         }
 
@@ -139,6 +142,22 @@ class _AudioNavigatorState extends State<AudioNavigator> {
                       ]),
                     ),
                   ),
+                ),
+              ),
+            ),
+          ),
+          // the triangle under the cursor (it can be dragged), with the lines of the cuts going on down to their chips
+          GestureDetector(
+            key: const ValueKey('cursor-row'),
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (d) => c.seekTo(t(d.localPosition.dx)),
+            onHorizontalDragUpdate: (d) => c.seekTo(t(d.localPosition.dx)),
+            child: SizedBox(
+              height: _cursorRowHeight,
+              child: ClipRect(
+                child: CustomPaint(
+                  painter: _CursorPainter(x: x(c.position), start: startT == null ? null : x(startT),
+                      end: endT == null ? null : x(endT), color: cs.error),
                 ),
               ),
             ),
@@ -260,22 +279,29 @@ class _Transport extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return LayoutBuilder(builder: (context, box) {
       final compact = box.maxWidth < 680;
-      return Row(children: [
+      final row = Row(children: [
         IconButton(
           key: const ValueKey('play'),
           tooltip: c.playing ? tr('Pause (space)') : tr('Play (space)'),
           icon: Icon(c.playing ? Icons.pause_circle_filled : Icons.play_circle_filled, size: 28, color: cs.primary),
           onPressed: c.togglePlay,
         ),
+        IconButton(
+          key: const ValueKey('stop'),
+          tooltip: tr('Stop and go back to where it began (S)'),
+          icon: const Icon(Icons.stop),
+          onPressed: c.stop,
+        ),
         IconButton(tooltip: tr('Previous cut ([)'), icon: const Icon(Icons.skip_previous), onPressed: () => c.jumpCut(-1)),
         IconButton(tooltip: tr('Next cut (])'), icon: const Icon(Icons.skip_next), onPressed: () => c.jumpCut(1)),
         const SizedBox(width: kGap),
         Flexible(
-          child: Text('${formatTime(c.position)} / ${formatTime(p.duration, tenths: false)}',
+          child: Text(compact ? formatTime(c.position) : '${formatTime(c.position)} / ${formatTime(p.duration, tenths: false)}',
+              key: const ValueKey('clock'),
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: kFsSmall, fontFeatures: [FontFeature.tabularFigures()])),
         ),
-        const Spacer(),
+        if (!compact) const Spacer(),
         IconButton(tooltip: tr('Zoom out (Ctrl+3, Ctrl+wheel)'), icon: const Icon(Icons.zoom_out), onPressed: () => c.zoom(1 / 1.5)),
         IconButton(tooltip: tr('Zoom in (Ctrl+1, Ctrl+wheel)'), icon: const Icon(Icons.zoom_in), onPressed: () => c.zoom(1.5)),
         IconButton(tooltip: tr('Fit the section (Ctrl+E)'), icon: const Icon(Icons.fit_screen), onPressed: c.zoomToSection),
@@ -305,6 +331,14 @@ class _Transport extends StatelessWidget {
           onSelectionChanged: (s) => onLayer(s.first),
         ),
       ]);
+      if (!compact) return row;
+      // a narrow pane: smaller buttons, so that the clock keeps its place
+      return IconButtonTheme(
+        data: IconButtonThemeData(
+            style: IconButton.styleFrom(minimumSize: const Size(30, 30), padding: const EdgeInsets.all(3),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap)),
+        child: row,
+      );
     });
   }
 }
@@ -409,6 +443,35 @@ class _OverviewPainter extends CustomPainter {
 }
 
 // ---------------------------------------------------------------------------------------------- cuts
+
+class _CursorPainter extends CustomPainter {
+  _CursorPainter({required this.x, required this.start, required this.end, required this.color});
+  final double x;
+  final double? start, end;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final (at, c) in [(start, kStartColor), (end, kEndColor)]) {
+      if (at != null) {
+        canvas.drawLine(Offset(at, 0), Offset(at, size.height), Paint()
+          ..color = c
+          ..strokeWidth = 2);
+      }
+    }
+    final half = size.height * 0.75;
+    canvas.drawPath(
+        Path()
+          ..moveTo(x, 0)
+          ..lineTo(x - half, size.height)
+          ..lineTo(x + half, size.height)
+          ..close(),
+        Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_CursorPainter o) => true;
+}
 
 class _CutsPainter extends CustomPainter {
   _CutsPainter({required this.sections, required this.from, required this.pxPerSec, required this.start,

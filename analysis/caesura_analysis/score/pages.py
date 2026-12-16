@@ -72,7 +72,9 @@ def render(pdf: str, page: int, dpi: int = 300) -> Path:
     out = cache_dir() / file_key(pdf) / f"p{page:04d}-{dpi}{mark(pdf, page)}.png"
     if not out.exists():
         out.parent.mkdir(parents=True, exist_ok=True)
-        picture(pdf, page, dpi).save(out)
+        half = out.with_name(f"{out.stem}-{os.getpid()}.part")  # never seen half written by the app
+        picture(pdf, page, dpi).save(half, format="PNG")
+        half.replace(out)
     return out
 
 

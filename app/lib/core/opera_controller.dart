@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'engine.dart';
 import 'player.dart';
 import 'project.dart';
+import 'score.dart';
 
 /// State of the opera screen: the open project, its names, the selection, the playback and the edits.
 /// Every change of the project is an edit sent to the engine, which answers with the new project.
@@ -13,6 +14,7 @@ class OperaController extends ChangeNotifier {
   OperaController(this.engine, this.player) {
     _subs.add(player.positions.listen((t) {
       position = t;
+      _selectPlaying();
       // while playing, the view turns the page when the cursor leaves it (as in Audacity)
       if (player.playing && viewSpan != null && (t > viewStart + viewSpan! || t < viewStart)) {
         viewStart = _clampStart(t - viewSpan! * 0.02);
@@ -36,6 +38,82 @@ class OperaController extends ChangeNotifier {
   bool busy = false;
   String? error; // last error, shown in a bar until dismissed
   bool engineLost = false; // the engine stopped answering: the screen starts it again and reopens the project
+
+  // ------------------------------------------------------------------ the score
+  ScoreData? score; // null: none, or not loaded yet
+  String? scoreProblem; // why the score cannot be shown
+  Map<String, dynamic>? followJob; // the following under way: {id, progress, message}
+  Timer? _followPoll;
+
+  Map? get _scoreInput => project?.json['inputs']['score'] as Map?;
+  String? get scorePath => _scoreInput?['path'] as String?;
+  String scorePageUrl(int page) => engine.scorePageUrl(projectId!, page, '${_scoreInput?['sha256']}'.substring(0, 8));
+
+  /// The page that sounds at the cursor; without the bars, the one where its section begins.
+  int get scorePage =>
+      score?.at(position)?.bar.page ?? (project?.at(position)?.json['score_ref']?['page'] as num?)?.toInt() ?? 1;
+
+  /// Grows each time the cursor is moved by the user (not by the playback): the score goes back to following it.
+  int jumps = 0;
+
+  Future<void> _loadScore() async {
+    final id = projectId;
+    score = null;
+    scoreProblem = null;
+    if (scorePath == null) return notifyListeners();
+    try {
+      final found = ScoreData(await engine.score(id!));
+      if (projectId == id) score = found;
+    } on EngineError catch (e) {
+      if (e.code == 'unreachable') return _fail(e);
+      if (projectId == id) scoreProblem = e.message;
+    }
+    notifyListeners();
+  }
+
+  Future<void> setScore(String path) async {
+    await _guard(() async => project = ProjectView(await engine.setScore(projectId!, path)));
+    if (error == null) await _loadScore();
+  }
+
+  /// Finds which bar of the score sounds at each moment (the cuts stay as they are).
+  Future<void> followScore() => _guard(() async {
+        final id = await engine.startFollow(projectId!);
+        followJob = {'id': id, 'progress': 0.0, 'message': ''};
+        _followPoll?.cancel();
+        _followPoll = Timer.periodic(const Duration(milliseconds: 500), (_) => _askFollow(id));
+      });
+
+  Future<void> _askFollow(String id) async {
+    try {
+      final j = await engine.job(id);
+      if (followJob?['id'] != id) return;
+      if (['done', 'error', 'cancelled'].contains(j['status'])) {
+        _endFollow();
+        if (j['status'] == 'error') error = '${j['error']}';
+        if (j['status'] == 'done') {
+          final (_, json) = await engine.openProject(path!); // its revision has grown
+          project = ProjectView(json);
+          await _loadScore();
+        }
+      } else {
+        followJob = {...j, 'id': id};
+      }
+      notifyListeners();
+    } on EngineError catch (e) {
+      _endFollow();
+      _fail(e);
+    }
+  }
+
+  void _endFollow() {
+    _followPoll?.cancel();
+    followJob = null;
+  }
+
+  Future<void> cancelFollow() async {
+    if (followJob != null) await engine.cancelJob(followJob!['id'] as String);
+  }
 
   // ------------------------------------------------------------------ the visible part of the audio
   /// First second shown in the main view, and how many seconds it shows (null until the view has a width: then
@@ -99,6 +177,19 @@ class OperaController extends ChangeNotifier {
   bool get playing => player.playing;
   SectionRef? get selected => project?.byId(selectedId);
 
+  // ------------------------------------------------------------------ the section of the cursor
+  bool Function()? typing; // set by the screen: whether the user is writing in a box
+  bool draggingCut = false;
+
+  /// The selected section is the one of the cursor, except while the user writes in its fields or drags its cuts. A
+  /// player may tell a moment a little before the one it was sent to, and the end of a section is still its own.
+  void _selectPlaying() {
+    if (draggingCut || (typing?.call() ?? false)) return;
+    final now = selected;
+    if (now != null && position >= now.start - 0.3 && position <= now.end + 0.001) return;
+    selectedId = project?.at(position)?.id ?? selectedId;
+  }
+
   // ------------------------------------------------------------------ open / create
   Future<void> _load(String id, Map<String, dynamic> json, String projectPath) async {
     projectId = id;
@@ -108,11 +199,14 @@ class OperaController extends ChangeNotifier {
     selectedId = project!.sections.firstOrNull?.id;
     position = selected?.start ?? 0;
     overview = null;
+    _endFollow();
+    _playedFrom = position;
     viewStart = 0;
     viewSpan = viewWidth > 0 ? project!.duration : null;
     await _refreshNames();
     notifyListeners();
     unawaited(_loadOverview());
+    unawaited(_loadScore());
   }
 
   Future<void> _loadOverview() async {
@@ -139,10 +233,15 @@ class OperaController extends ChangeNotifier {
         final (_, json) = await engine.openProject(path!);
         project = ProjectView(json);
         selectedId = project!.sections.firstOrNull?.id;
+        _selectPlaying();
         await _refreshNames();
+        unawaited(_loadScore());
       });
 
   void close() {
+    _endFollow();
+    score = null;
+    scoreProblem = null;
     unawaited(player.pause());
     projectId = path = selectedId = null;
     project = null;
@@ -211,11 +310,12 @@ class OperaController extends ChangeNotifier {
       });
 
   // ------------------------------------------------------------------ selection and playback
-  void select(String id, {bool seek = true}) {
+  /// Chooses a section: the cursor goes to its start (`seek`) and it fills the view (`fit`).
+  void select(String id, {bool seek = true, bool fit = false}) {
     selectedId = id;
     final s = project?.byId(id);
     if (s != null) {
-      ensureVisible(s.start);
+      fit ? zoomToSection() : ensureVisible(s.start);
       if (seek) unawaited(seekTo(s.start));
     }
     notifyListeners();
@@ -224,6 +324,9 @@ class OperaController extends ChangeNotifier {
   Future<void> seekTo(double t) async {
     final total = project?.duration ?? 0;
     position = t.clamp(0, total);
+    jumps++;
+    if (player.playing) _playedFrom = position;
+    _selectPlaying();
     notifyListeners();
     try {
       await player.seek(position);
@@ -233,7 +336,21 @@ class OperaController extends ChangeNotifier {
     }
   }
 
+  double _playedFrom = 0; // where the playback began: Stop goes back there
+
+  /// Stops and goes back to where the playback began, so that Play repeats the same (Pause goes on from where it was).
+  Future<void> stop() async {
+    try {
+      await player.pause();
+    } on Exception catch (e) {
+      error = '$e';
+    }
+    ensureVisible(_playedFrom);
+    await seekTo(_playedFrom);
+  }
+
   Future<void> togglePlay() async {
+    if (!player.playing) _playedFrom = position;
     try {
       player.playing ? await player.pause() : await player.play();
     } on Exception catch (e) {
@@ -293,6 +410,7 @@ class OperaController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _followPoll?.cancel();
     for (final s in _subs) {
       s.cancel();
     }

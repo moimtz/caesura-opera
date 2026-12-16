@@ -136,10 +136,18 @@ class SectionFields extends StatelessWidget {
         Expanded(
           child: CommitField(
             key: ValueKey('title-${s.id}'),
-            label: tr('Title (manual)'),
-            value: s.titleOverride ?? '',
-            suggestion: s.titleOverride == null ? computed : null,
-            onCommit: (v) => c.setSection(s.id, {'title': v}),
+            label: tr('Title'),
+            value: s.titleOverride ?? computed,
+            // written by hand, it stays as written; emptied, it is built from the other fields again
+            onCommit: (v) => c.setSection(s.id, {'title': v.trim()}),
+            suffix: s.titleOverride == null
+                ? null
+                : IconButton(
+                    key: const ValueKey('suggested-title'),
+                    tooltip: tr('Use the suggested title'),
+                    icon: const Icon(Icons.refresh, size: 16),
+                    onPressed: () => c.setSection(s.id, {'title': ''}),
+                  ),
           ),
         ),
       ]),

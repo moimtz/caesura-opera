@@ -15,6 +15,7 @@ import '../widgets/auto_cuts_dialog.dart';
 import '../widgets/division_tree.dart';
 import '../widgets/export_dialog.dart';
 import '../widgets/new_project_dialog.dart';
+import '../widgets/score_panel.dart';
 import '../widgets/section_panel.dart';
 import '../widgets/tags_panel.dart';
 
@@ -36,7 +37,9 @@ class OperaScreen extends StatefulWidget {
   State<OperaScreen> createState() => _OperaScreenState();
 }
 
-class _OperaScreenState extends State<OperaScreen> {
+class _OperaScreenState extends State<OperaScreen> with SingleTickerProviderStateMixin {
+  late final _tabs = TabController(length: 2, vsync: this);
+  String? _scorePath; // when a score arrives, its tab is shown
   late final OperaServices _services = Provider.of<OperaServices?>(context, listen: false) ?? const OperaServices();
   late final OperaController c =
       OperaController(_services.engine ?? HttpEngine(), _services.player?.call() ?? AudioTimelinePlayer());
@@ -49,6 +52,7 @@ class _OperaScreenState extends State<OperaScreen> {
   void initState() {
     super.initState();
     c.addListener(_changed);
+    c.typing = _editingText;
     HardwareKeyboard.instance.addHandler(_onKey);
     if (_services.startEngine) _startEngine();
     if (_services.openOnStart != null) c.open(_services.openOnStart!);
@@ -56,6 +60,10 @@ class _OperaScreenState extends State<OperaScreen> {
 
   void _changed() {
     if (c.engineLost && !_starting) _recover();
+    if (c.scorePath != _scorePath) {
+      _scorePath = c.scorePath;
+      _tabs.index = _scorePath == null ? 0 : 1;
+    }
     setState(() {});
   }
 
@@ -82,6 +90,7 @@ class _OperaScreenState extends State<OperaScreen> {
     HardwareKeyboard.instance.removeHandler(_onKey);
     c.removeListener(_changed);
     c.dispose();
+    _tabs.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -153,6 +162,8 @@ class _OperaScreenState extends State<OperaScreen> {
     }
     if (k == LogicalKeyboardKey.space && e is KeyDownEvent) {
       c.togglePlay();
+    } else if (k == LogicalKeyboardKey.keyS && e is KeyDownEvent) {
+      c.stop();
     } else if (k == LogicalKeyboardKey.arrowLeft) {
       c.seekTo(c.position - 5);
       c.ensureVisible(c.position);
@@ -320,33 +331,23 @@ class _OperaScreenState extends State<OperaScreen> {
           ),
         ])),
         divider(1),
-        pane(2, DefaultTabController(
-          length: 2,
-          child: Column(children: [
+        pane(2, Column(children: [
             Container(
               height: kPaneHeaderHeight + 6,
               decoration: BoxDecoration(color: cs.surfaceContainer, border: Border(bottom: BorderSide(color: cs.outlineVariant))),
               child: TabBar(
+                controller: _tabs,
                 labelStyle: const TextStyle(fontSize: kFsSmall, fontWeight: FontWeight.w600),
                 tabs: [Tab(text: tr('Tags')), Tab(text: tr('Score'))],
               ),
             ),
             Expanded(
-              child: TabBarView(children: [
+              child: TabBarView(controller: _tabs, children: [
                 TagsPanel(controller: c),
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                        tr('Here the full score will show the page being played, following the audio, once the score is analysed.'),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: kFsSmall, color: cs.onSurfaceVariant)),
-                  ),
-                ),
+                ScorePanel(controller: c),
               ]),
             ),
-          ]),
-        )),
+          ])),
       ]);
     });
   }

@@ -8,6 +8,7 @@ import 'package:caesura_opera/core/theme.dart';
 import 'package:caesura_opera/widgets/auto_cuts_dialog.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -16,14 +17,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'fakes.dart';
 
 Future<FakeEngine> pumpOpera(WidgetTester tester,
-    {String lang = 'en', Brightness b = Brightness.light, String exportFolder = ''}) async {
+    {bool followed = true, String lang = 'en', Brightness b = Brightness.light, String exportFolder = ''}) async {
   tester.view.physicalSize = const Size(1366, 768);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   SharedPreferences.setMockInitialValues({'ui_lang': lang, 'export_folder': exportFolder});
   final state = AppState();
   await state.init();
-  final engine = FakeEngine();
+  final engine = FakeEngine()..followed = followed;
   await tester.pumpWidget(MultiProvider(
     providers: [
       ChangeNotifierProvider.value(value: state),
@@ -122,6 +123,118 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
     expect(c.viewSpan, closeTo(total, 0.01));
+  });
+
+  OperaController controllerOf(WidgetTester tester) => (tester.state(find.byType(OperaScreen)) as dynamic).c as OperaController;
+  String shownPage(WidgetTester tester) =>
+      tester.widget<TextField>(find.byKey(const ValueKey('score-page-number'))).controller!.text;
+
+  testWidgets('a click on a section fits it in the spectrogram; the section of the cursor is the one lit', (tester) async {
+    await pumpOpera(tester);
+    final c = controllerOf(tester);
+    await tester.tap(find.byKey(const ValueKey('tree-s2')));
+    await tester.pumpAndSettle();
+    final s = c.project!.byId('s2')!;
+    expect(c.position, s.start);
+    expect(c.viewSpan, closeTo(s.duration * 1.1, 1));
+    final player = c.player as FakePlayer;
+    await player.play();
+    player.reach(s.start - 0.1); // a player may tell a moment a little before
+    await tester.pump();
+    expect(c.selectedId, 's2');
+    player.reach(20); // the music is in the first section
+    await tester.pump();
+    expect(c.selectedId, 's1');
+    player.reach(s.start + 1);
+    await tester.pump();
+    expect(c.selectedId, 's2');
+    await c.seekTo(10);
+    expect(c.selectedId, 's1');
+    c.draggingCut = true; // its cuts are being moved: it stays
+    await c.seekTo(s.start + 5);
+    expect(c.selectedId, 's1');
+    await player.pause();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('the score turns its page with the cursor, and can be looked at on its own', (tester) async {
+    await pumpOpera(tester);
+    final c = controllerOf(tester);
+    expect(shownPage(tester), '5');
+    await c.seekTo(10 * 60 + 5);
+    await tester.pumpAndSettle();
+    expect(shownPage(tester), '10');
+    await tester.tap(find.byKey(const ValueKey('score-next')));
+    await tester.pumpAndSettle();
+    expect(shownPage(tester), '11');
+    (c.player as FakePlayer).reach(20 * 60 + 5); // the music goes on, the page stays
+    await tester.pumpAndSettle();
+    expect(shownPage(tester), '11');
+    await tester.tap(find.byKey(const ValueKey('score-follow')));
+    await tester.pumpAndSettle();
+    expect(shownPage(tester), '15');
+    await tester.enterText(find.byKey(const ValueKey('score-page-number')), '7');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(shownPage(tester), '7');
+    // a click on the first bar of page 7 (minute 4) moves the cursor there
+    final sheet = tester.getRect(find.byKey(const ValueKey('score-page')));
+    await tester.tapAt(sheet.topLeft + Offset(sheet.width * 0.3, sheet.height * 0.2));
+    await tester.pumpAndSettle();
+    expect(c.position, closeTo(4 * 60 + 30, 2));
+  });
+
+  for (final lang in uiLanguages.keys) {
+    testWidgets('[$lang] a score not followed yet: the pages are shown and the app offers to follow it', (tester) async {
+      await pumpOpera(tester, followed: false, lang: lang);
+      final c = controllerOf(tester);
+      expect(shownPage(tester), '5'); // where its section begins
+      await tester.tap(find.byKey(const ValueKey('follow-score')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(c.score!.followed, isTrue);
+      expect(find.byKey(const ValueKey('follow-score')), findsNothing);
+    });
+  }
+
+  testWidgets('a small window: the clock is whole', (tester) async {
+    await pumpOpera(tester);
+    tester.view.physicalSize = const Size(1200, 680);
+    await controllerOf(tester).seekTo(6000);
+    await tester.pumpAndSettle();
+    final clock = tester.renderObject<RenderParagraph>(find.descendant(of: find.byKey(const ValueKey('clock')), matching: find.byType(RichText)));
+    expect(clock.constraints.maxWidth, greaterThanOrEqualTo(70)); // "1:40:00.0" in the font of the app (the test's is wider)
+  });
+
+  testWidgets('Stop goes back to where the playback began; Pause does not', (tester) async {
+    await pumpOpera(tester);
+    final c = controllerOf(tester);
+    await c.seekTo(100);
+    await c.togglePlay();
+    (c.player as FakePlayer).reach(130);
+    await tester.pump();
+    await c.togglePlay();
+    expect((c.position, c.playing), (130, false));
+    await c.togglePlay();
+    (c.player as FakePlayer).reach(150);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('stop')));
+    await tester.pumpAndSettle();
+    expect((c.position, c.playing), (130, false));
+  });
+
+  testWidgets('the suggested title is already written; emptied or reset, it is built again', (tester) async {
+    final engine = await pumpOpera(tester);
+    final box = find.descendant(of: find.byKey(const ValueKey('title-s1')), matching: find.byType(TextField));
+    expect(tester.widget<TextField>(box).controller!.text, 'Overture');
+    expect(engine.ops, isEmpty);
+    await tester.enterText(box, 'Sinfonia');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(engine.ops.last, {'op': 'set_section', 'section': 's1', 'fields': {'title': 'Sinfonia'}});
+    await tester.tap(find.byKey(const ValueKey('suggested-title')));
+    await tester.pumpAndSettle();
+    expect(engine.ops.last, {'op': 'set_section', 'section': 's1', 'fields': {'title': ''}});
   });
 
   testWidgets('the start and end chips are under the spectrogram, with only the time', (tester) async {

@@ -5,7 +5,8 @@ import pytest
 
 from caesura_analysis.score.layout import PageMap, StaffMap, SystemMap, TextItem
 from caesura_analysis.score.pitches import Bar
-from caesura_analysis.tasks.score_cuts import assemble, chooser, contents, events, follow, places
+from caesura_analysis.tasks.audio_cuts import features
+from caesura_analysis.tasks.score_cuts import assemble, chooser, contents, ending, events, follow, places, shown
 from caesura_analysis.tasks.score_cuts.join import bar_times
 
 
@@ -50,6 +51,36 @@ def test_the_score_tells_its_events():
     assert any(k == "number" and v == "II" and p == 5 for k, v, p, _ in found)
     assert any(k == "tempo" and p == 3 and x == 550 for k, _, p, x in found)  # in the middle of the system
     assert any(k == "double" and p == 4 and x == 550 for k, _, p, x in found)  # what follows the double bar
+
+
+def test_the_bars_that_sound_have_their_place_on_the_page():
+    score = events.read([_page(k) for k in range(3)])
+    count = len(score.bars)
+    rows = np.array([k for k in range(count * 4) if not 4 * 4 <= k < 6 * 4])  # bars 4 and 5 are not played
+    found = shown.bars(score, follow.Walk(rows, np.ones(len(rows))))
+    assert len(found) == count - 2 and found[0][:2] == [0.0, 1] and found[-1][1] == 3
+    assert [b[0] for b in found] == sorted(b[0] for b in found)
+    time, page, left, top, right, bottom = found[1]
+    assert (time, page) == (2.0, 1) and (left, right) == pytest.approx((300 / 1100, 550 / 1100), abs=1e-3)
+    assert (top, bottom) == pytest.approx((100 / 800, 364 / 800), abs=1e-3)
+
+
+def _recording(parts):
+    """Frames from (seconds, level, flatness)."""
+    level = np.concatenate([np.full(int(s / 0.05), v, np.float32) for s, v, _ in parts])
+    flat = np.concatenate([np.full(int(s / 0.05), f, np.float32) for s, _, f in parts])
+    return features.Frames(0.05, level, flat, np.ones((len(level), 12), np.float32) / 12, np.zeros((len(level), 8), np.float32))
+
+
+def test_the_cut_goes_after_the_chord_or_after_the_applause():
+    music, hush, clapping = (-20, 0.01), (-60, 0.01), (-25, 0.5)
+    sound = ending.hear(_recording([(30, *music), (4, *hush), (30, *music)]))
+    assert 30.5 <= ending.moment(sound, 30.2) <= 31.5  # the chord has died away
+    assert ending.moment(sound, 15.0) == 15.0  # music that goes on: nothing to move to
+    sound = ending.hear(_recording([(30, *music), (0.4, *hush), (30, *music)]))
+    assert 30.0 < ending.moment(sound, 30.0) <= 30.4  # a short pause: before the next sound
+    sound = ending.hear(_recording([(30, *music), (1, *hush), (9, *clapping), (3, *hush), (30, *music)]))
+    assert 39.5 <= ending.moment(sound, 32.0) <= 42.0  # when the applause ends
 
 
 def test_the_table_of_contents_is_placed_by_its_words():

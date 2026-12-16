@@ -49,6 +49,8 @@ class Score:
     staves: np.ndarray  # staves in the system of each bar
     secco: np.ndarray  # whether each bar looks like a dry recitative: voices over a bass alone
     cast: list[str] = field(default_factory=list)  # as the score lists it, if it does
+    sheets: dict[int, tuple[int, int, dict[int, tuple[int, int]]]] = field(default_factory=dict)
+    # ^ of each page: its width, its height, and the top and bottom of its systems
 
 
 def from_the_music(maps: list[PageMap]) -> list[PageMap]:
@@ -175,7 +177,8 @@ def read(maps: list[PageMap], doubles: dict[int, list[tuple[int, int]]] | None =
     return Score(bars, events, sung, entries,
                  np.array([staves_of.get((b.page, b.system), 0) for b in bars]),
                  np.array([secco_of.get((b.page, b.system), False) for b in bars]),
-                 [c["name"] for c in (structure or {}).get("cast", [])])
+                 [c["name"] for c in (structure or {}).get("cast", [])],
+                 {m.page: (m.width, m.height, {y.index: (y.top, y.bottom) for y in m.systems}) for m in maps if m.staves})
 
 
 def _add_contents(events: list[Event], entries: list[contents.Entry]) -> None:

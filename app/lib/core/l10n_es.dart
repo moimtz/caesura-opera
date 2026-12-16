@@ -145,7 +145,7 @@ const es = <String, String>{
   'Tempo marking': 'Indicación de tempo',
   'Singers': 'Cantantes',
   'Add the characters in the Work tab.': 'Agrega los personajes en la pestaña Obra.',
-  'Title (manual)': 'Título (manual)',
+  'Use the suggested title': 'Usar el título sugerido',
   'Empty: built from the fields above': 'Vacío: se construye con los campos de arriba',
   'Cuts': 'Cortes',
   'Start': 'Inicio',
@@ -230,6 +230,18 @@ const es = <String, String>{
   'Zoom in (Ctrl+1, Ctrl+wheel)': 'Acercar (Ctrl+1, Ctrl+rueda)',
   'Fit the section (Ctrl+E)': 'Ajustar a la sección (Ctrl+E)',
   'Fit the whole work (Ctrl+F)': 'Ajustar a toda la obra (Ctrl+F)',
-  'Here the full score will show the page being played, following the audio, once the score is analysed.': 'Aquí la partitura orquestal mostrará la página que suena, siguiendo el audio, cuando la partitura esté analizada.',
+
+  // ------------------------------------------------------------------ score
+  'This project has no score yet.': 'Este proyecto aún no tiene partitura.',
+  'This page cannot be shown.': 'No se puede mostrar esta página.',
+  'Previous page': 'Página anterior',
+  'Next page': 'Página siguiente',
+  'The page follows the cursor': 'La página sigue al cursor',
+  'Go back to the page of the cursor': 'Volver a la página del cursor',
+  'Smaller (Ctrl+wheel)': 'Más pequeña (Ctrl+rueda)',
+  'Larger (Ctrl+wheel)': 'Más grande (Ctrl+rueda)',
+  'To see the bar that sounds, the app must follow the recording on the score. The cuts are not touched.': 'Para ver el compás que suena, la app debe seguir la grabación en la partitura. Los cortes no se tocan.',
+  'Follow': 'Seguir',
+  'Stop and go back to where it began (S)': 'Detener y volver a donde empezó (S)',
   'Where to keep the project': 'Dónde guardar el proyecto',
 };

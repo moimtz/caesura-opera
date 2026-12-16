@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from caesura_engine import analysis
 from caesura_engine.api import create_app
-from tests.test_api import client, opened, wavs  # noqa: F401 (fixtures)
+from tests.test_api import client, edit, opened, sections, wavs  # noqa: F401 (fixtures)
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")
 
@@ -23,9 +23,18 @@ GOOD = """
                "start": 4.0, "end": 10.0, "confidence": 0.8, "page": 84, "system": 1}
     first = {"kind": "overture", "incipit": "", "tempo_marking": None, "singers": [], "start": 0.0, "end": 4.0,
              "confidence": 1.0, "page": 1, "system": 1}
-    json.dump({"used_score": True, "cast": ["Leporello", "Don Giovanni"], "acts": [{"index": 1, "numbers": [
+    json.dump({"used_score": True, "bars": [[0.0, 1, 0.1, 0.1, 0.5, 0.4], [4.0, 2, 0.1, 0.1, 0.5, 0.4]], "cast": ["Leporello", "Don Giovanni"], "acts": [{"index": 1, "numbers": [
         {"label": None, "heading": None, "sections": [first]},
         {"label": "IV", "heading": "N. 4 Aria", "sections": [section]}]}]}, open(target, "w", encoding="utf-8"))
+"""
+
+PAGES = """
+import json, pathlib, sys
+folder, asked = pathlib.Path(sys.argv[1]), [int(p) for p in sys.argv[2].split(",") if p]
+files = {p: str(folder / f"{p}.png") for p in asked if p <= 3}
+for p, f in files.items():
+    pathlib.Path(f).write_bytes(f"page {p}".encode())
+print(json.dumps({"count": 3, "files": files}))
 """
 
 
@@ -62,6 +71,37 @@ def test_automatic_cuts_fill_the_project(client, opened, monkeypatch, tmp_path):
     assert s["start"] == {"value": 4.0, "source": "chroma_align", "confidence": 0.8} and s["score_ref"]["page"] == 84
     titles = [n["title"] for n in client.get(f"/projects/{pid}/naming").json()]
     assert titles == ["Overture", "IV. Madamina - Aria di Leporello"]
+    with open(pdf.with_name("pages.py"), "w", encoding="utf-8") as f:
+        f.write(PAGES)
+    monkeypatch.setattr(analysis, "pages_command", lambda path, pages: [
+        sys.executable, str(pdf.with_name("pages.py")), str(tmp), ",".join(map(str, pages))])
+    score = client.get(f"/projects/{pid}/score").json()
+    assert score["pages"] == 3 and [b[:2] for b in score["bars"]] == [[0.0, 1], [4.0, 2]]
+    assert client.get(f"/projects/{pid}/score/pages/2.png").content == b"page 2"
+    assert client.get(f"/projects/{pid}/score/pages/9.png").status_code == 404
+    edit(client, pid, op="split", section="s2", time=7.0)  # the map stays through the edits
+    assert len(client.get(f"/projects/{pid}/score").json()["bars"]) == 2
+    other = tmp / "other.pdf"
+    other.write_bytes(b"%PDF-1.5")  # another score: what was followed is not of this one
+    assert client.post(f"/projects/{pid}/score", json={"path": str(other)}).status_code == 200
+    assert client.get(f"/projects/{pid}/score").json()["bars"] == []
+    cuts = sections(client.get(f"/projects/{pid}").json())
+    job = client.post(f"/projects/{pid}/follow").json()["job"]
+    assert _wait(client, job)["result"] == {"bars": 2}
+    assert sections(client.get(f"/projects/{pid}").json()) == cuts  # following touches no cut
+    edit(client, pid, op="merge_next", section="s2")
+
+
+def test_a_project_without_a_score(client, opened):
+    pid, _ = opened
+    assert client.get(f"/projects/{pid}/score").json()["error"] == "no_score"
+    assert client.post(f"/projects/{pid}/follow").status_code == 404
+
+
+def test_cuts_of_the_analysis_can_be_made_again(client, opened, monkeypatch, tmp_path):
+    pid, _ = opened
+    _program(monkeypatch, tmp_path, GOOD)
+    assert _wait(client, client.post(f"/projects/{pid}/auto", json={}).json()["job"])["status"] == "done"
     # cuts of the analysis can be made again; cuts made by hand are not lost without asking
     assert client.post(f"/projects/{pid}/auto", json={}).status_code == 202
 

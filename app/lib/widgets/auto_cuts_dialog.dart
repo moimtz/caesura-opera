@@ -15,10 +15,22 @@ Future<void> showAutoCutsDialog(BuildContext context, OperaController controller
     showDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (_) => _AutoCutsDialog(controller: controller, pickScore: pickScore ?? _pickPdf));
+        builder: (_) => _AutoCutsDialog(controller: controller, pickScore: pickScore ?? pickScorePdf));
 
-Future<String?> _pickPdf() async =>
+Future<String?> pickScorePdf() async =>
     (await FilePicker.pickFile(dialogTitle: tr('Full score'), type: FileType.custom, allowedExtensions: ['pdf']))?.path;
+
+/// The engine tells its steps in English; a page counter keeps its numbers.
+String analysisStep(String message) {
+  final page = RegExp(r'^score page (\d+) of (\d+)$').firstMatch(message);
+  if (page != null) return tr('Reading the score: page {n} of {t}', {'n': page.group(1)!, 't': page.group(2)!});
+  return switch (message) {
+    'listening' => tr('Listening to the recording...'),
+    'following the score' => tr('Following the recording on the score...'),
+    'choosing' => tr('Choosing the cuts...'),
+    _ => message,
+  };
+}
 
 class _AutoCutsDialog extends StatefulWidget {
   const _AutoCutsDialog({required this.controller, required this.pickScore});
@@ -73,18 +85,6 @@ class _AutoCutsDialogState extends State<_AutoCutsDialog> {
     super.dispose();
   }
 
-  /// The engine tells its steps in English; a page counter keeps its numbers.
-  String _step(String message) {
-    final page = RegExp(r'^score page (\d+) of (\d+)$').firstMatch(message);
-    if (page != null) return tr('Reading the score: page {n} of {t}', {'n': page.group(1)!, 't': page.group(2)!});
-    return switch (message) {
-      'listening' => tr('Listening to the recording...'),
-      'following the score' => tr('Following the recording on the score...'),
-      'choosing' => tr('Choosing the cuts...'),
-      _ => message,
-    };
-  }
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -136,7 +136,7 @@ class _AutoCutsDialogState extends State<_AutoCutsDialog> {
                 'done' => tr('Done: {n} sections. Check the cuts before exporting.', {'n': job?['result']?['sections'] ?? 0}),
                 'error' => '${tr('Error')}: ${job?['error']}',
                 'cancelled' => tr('Cancelled.'),
-                _ => _step('${job?['message'] ?? ''}'),
+                _ => analysisStep('${job?['message'] ?? ''}'),
               },
               style: TextStyle(fontSize: kFsSmall, color: status == 'error' ? cs.error : null),
             ),

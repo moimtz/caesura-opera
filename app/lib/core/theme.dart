@@ -33,7 +33,7 @@ const kTreeRowHeight = 28.0;
 const kTreeIndent = 16.0;
 
 /// Opera screen: share of the width of each pane (tree / audio and section / tags and score). They add up to 1.
-const kOperaPaneShares = [0.20, 0.55, 0.25];
+const kOperaPaneShares = [0.19, 0.44, 0.37];
 
 /// Time the mouse must rest on something before its tooltip appears.
 const kTooltipDelay = Duration(seconds: 2);

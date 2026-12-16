@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +12,7 @@ from caesura_analysis.score import doublebars, music, pages, structure
 from caesura_analysis.tasks.audio_cuts import candidates, features
 from caesura_analysis.tasks.audio_cuts import train as audio_train
 from caesura_analysis.tasks.audio_cuts.ranker import Model
-from caesura_analysis.tasks.score_cuts import assemble, chooser, dry, events, follow, places
+from caesura_analysis.tasks.score_cuts import assemble, chooser, dry, ending, events, follow, places, shown
 
 Report = Callable[[float, str], None]
 
@@ -43,12 +44,39 @@ def follow_on(score: events.Score, frames: features.Frames, heard=None) -> tuple
 
 
 def look(score: events.Score, files: list[dict[str, Any]], ear: object = None):
-    """The recording on the score: (walk, shift, places, what is known of them, their points of the sound, duration)."""
+    """The recording on the score: (walk, shift, places, what is known of them, their points of the sound, the sound)."""
     frames = features.compute(files)
     heard = dry.hear(ear, frames)
     walk, shift = follow_on(score, frames, heard)
     found, table = places.find(score, walk, frames, shift, heard)
-    return walk, shift, found, table, places.pairs(found, table, candidates.find(frames), heard), frames.duration
+    return walk, shift, found, table, places.pairs(found, table, candidates.find(frames), heard), frames
+
+
+def exact(cuts: list[chooser.Cut], frames: features.Frames) -> list[chooser.Cut]:
+    """The cuts at their exact moment: where the applause ends or, without it, when the last chord has died away."""
+    sound = ending.hear(frames)
+    out: list[chooser.Cut] = []
+    for cut in sorted((replace(c, time=ending.moment(sound, c.time)) for c in cuts), key=lambda c: c.time):
+        if out and cut.time - out[-1].time < chooser.APART:  # two places at the two sides of the same applause
+            if (cut.place.certain, cut.sure) > (out[-1].place.certain, out[-1].sure):
+                out[-1] = cut
+        else:
+            out.append(cut)
+    return out
+
+
+def show(inputs: dict[str, Any], report: Report) -> dict[str, Any]:
+    """Only where the recording is in the score at each moment, without cutting anything."""
+    report(0.0, "listening")
+    frames = features.compute(inputs["files"])
+    score = read_score(inputs["score"]["path"], lambda share, message: report(0.08 + 0.8 * share, message))
+    if not score.bars:
+        raise ValueError("the score has no pages of music that can be read")
+    report(0.9, "following the score")
+    path = model_path()
+    heard = dry.hear(chooser.Chooser.load(path).ear, frames) if path.exists() else None
+    walk, _ = follow_on(score, frames, heard)
+    return {"bars": shown.bars(score, walk)}
 
 
 def auto(inputs: dict[str, Any], report: Report) -> dict[str, Any]:
@@ -67,11 +95,12 @@ def auto(inputs: dict[str, Any], report: Report) -> dict[str, Any]:
     if not score.bars:
         raise ValueError("the score has no pages of music that can be read")
     report(0.9, "following the score")
-    walk, shift, found, table, near, duration = look(score, files, model.ear)
+    walk, shift, found, table, near, frames = look(score, files, model.ear)
     report(0.97, "choosing")
-    cuts = model.cuts(found, table, near)
-    result = assemble.sections(score, walk, cuts, duration, inputs.get("language") or "it")
-    return {**result, "used_score": True, "likeness": round(float(walk.likeness.mean()), 3), "shift": shift}
+    cuts = exact(model.cuts(found, table, near), frames)
+    result = assemble.sections(score, walk, cuts, frames.duration, inputs.get("language") or "it")
+    return {**result, "used_score": True, "likeness": round(float(walk.likeness.mean()), 3), "shift": shift,
+            "bars": shown.bars(score, walk)}
 
 
 def _by_sound(files: list[dict[str, Any]], report: Report) -> dict[str, Any]:
@@ -115,6 +144,6 @@ def crossval(refs: list[dict[str, Any]], scores: list[events.Score]) -> list[dic
         rest = [(r, s) for r, s in zip(refs, scores) if r is not ref]
         model = train([r for r, _ in rest], [s for _, s in rest])
         own = example(ref, score, [r for r, _ in rest])
-        cuts = [c.time for c in model.cuts(own.places, own.table, own.pairs)]
+        cuts = [c.time for c in exact(model.cuts(own.places, own.table, own.pairs), features.compute(ref["files"]))]
         out.append({"opera": ref["title"], **metrics.evaluate(own.true, cuts)})
     return out

@@ -6,7 +6,8 @@ import '../core/project.dart';
 import '../core/theme.dart';
 
 /// Tree of divisions: Acts > Numbers > Sections, in the style of the library app's tree ([+]/[-] boxes, guide
-/// lines, 28 px rows, 16 px indent). A section shows its final title; a click selects it and moves the cursor.
+/// lines, 28 px rows, 16 px indent). A section shows its final title; a click selects it, moves
+/// the cursor to it and fits it in the spectrogram; while playing, the section of the cursor is the one lit.
 class DivisionTree extends StatefulWidget {
   const DivisionTree({super.key, required this.controller});
   final OperaController controller;
@@ -17,7 +18,7 @@ class DivisionTree extends StatefulWidget {
 
 class _Row {
   _Row({required this.key, required this.depth, required this.label, required this.lines, this.section,
-      this.expandable = false, this.warning = false, this.manual = false});
+      this.expandable = false, this.warning = false, this.manual = false, this.holds = const {}});
   final String key;
   final int depth;
   final String label;
@@ -26,11 +27,29 @@ class _Row {
   final bool expandable;
   final bool warning;
   final bool manual;
+  final Set<String> holds; // ids of the sections under an act or a number
   bool last = false;
 }
 
 class _DivisionTreeState extends State<DivisionTree> {
   final _collapsed = <String>{};
+  final _scroll = ScrollController();
+  String? _lit; // the section last brought into view
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Brings the highlighted row into view when the highlight moves (the cursor went into another section).
+  void _reveal(int row) {
+    if (!mounted || !_scroll.hasClients) return;
+    final p = _scroll.position, top = row * kTreeRowHeight;
+    if (top >= p.pixels && top + kTreeRowHeight <= p.pixels + p.viewportDimension) return;
+    _scroll.animateTo((top - p.viewportDimension / 3).clamp(0.0, p.maxScrollExtent),
+        duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+  }
 
   List<_Row> _rows(ProjectView p) {
     final c = widget.controller;
@@ -42,7 +61,8 @@ class _DivisionTreeState extends State<DivisionTree> {
       final first = p.sections.firstWhere((s) => s.act == act);
       final parts = ((c.names[first.id]?['path'] as String?) ?? '').split('/');
       final actLabel = parts.length >= 2 ? parts[parts.length - 2] : roman(act);
-      rows.add(_Row(key: actKey, depth: 0, label: actLabel, lines: const [], expandable: true)..last = ai == acts.length - 1);
+      rows.add(_Row(key: actKey, depth: 0, label: actLabel, lines: const [], expandable: true,
+          holds: {for (final s in p.sections) if (s.act == act) s.id})..last = ai == acts.length - 1);
       if (_collapsed.contains(actKey)) continue;
       // numbers: consecutive sections of the act with the same label
       final groups = <(String?, List<SectionRef>)>[];
@@ -61,7 +81,8 @@ class _DivisionTreeState extends State<DivisionTree> {
           continue;
         }
         final key = '$actKey-$gi';
-        rows.add(_Row(key: key, depth: 1, label: '$label.', lines: const [], expandable: true)..last = groupLast);
+        rows.add(_Row(key: key, depth: 1, label: '$label.', lines: const [], expandable: true,
+            holds: {for (final s in secs) s.id})..last = groupLast);
         if (_collapsed.contains(key)) continue;
         for (final (si, s) in secs.indexed) {
           rows.add(_section(c, s, 2, [!groupLast])..last = si == secs.length - 1);
@@ -114,15 +135,23 @@ class _DivisionTreeState extends State<DivisionTree> {
             style: TextStyle(fontSize: kFsSmall, color: cs.onSurfaceVariant)),
       );
     }
+    // a closed act or number is lit in the place of the section it hides
+    bool lit(_Row r) => r.section != null ? r.section!.id == c.selectedId : _collapsed.contains(r.key) && r.holds.contains(c.selectedId);
+    if (_lit != c.selectedId) {
+      _lit = c.selectedId;
+      final row = rows.indexWhere(lit);
+      if (row >= 0) WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(row));
+    }
     return LayoutBuilder(builder: (context, box) {
       final indent = box.maxWidth < 220 ? kTreeIndent * 0.6 : kTreeIndent;
       return ListView.builder(
         key: const ValueKey('division-tree'),
+        controller: _scroll,
         itemCount: rows.length,
         itemExtent: kTreeRowHeight,
         itemBuilder: (context, i) {
           final r = rows[i];
-          final selected = r.section != null && r.section!.id == c.selectedId;
+          final selected = lit(r);
           final playing = r.section != null && p.at(c.position)?.id == r.section!.id;
           return GestureDetector(
             onSecondaryTapDown: r.section == null ? null : (d) => _menu(context, d.globalPosition, r.section!),
@@ -130,7 +159,7 @@ class _DivisionTreeState extends State<DivisionTree> {
               key: ValueKey('tree-${r.key}'),
               onTap: () {
                 if (r.section != null) {
-                  c.select(r.section!.id);
+                  c.select(r.section!.id, fit: true);
                 } else {
                   setState(() => _collapsed.contains(r.key) ? _collapsed.remove(r.key) : _collapsed.add(r.key));
                 }

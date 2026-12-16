@@ -95,6 +95,24 @@ class FakeEngine extends EngineApi {
     return 'auto1';
   }
 
+  bool followed = true;
+  @override
+  Future<Map<String, dynamic>> score(String id) async => {
+        'pages': 512,
+        // a bar of a minute each, two on a page, from page 5
+        'bars': [
+          if (followed)
+            for (var k = 0; k < 174; k++) [k * 60.0, 5 + k ~/ 2, k.isEven ? 0.1 : 0.5, 0.1, k.isEven ? 0.5 : 0.9, 0.4],
+        ],
+      };
+  @override
+  Future<Map<String, dynamic>> setScore(String id, String path) async => project;
+  @override
+  Future<String> startFollow(String id) async {
+    followed = true;
+    return 'follow1';
+  }
+
   @override
   Future<String> startExport(String id, String destination, Map<String, dynamic> options, Map<String, String> decisions) async => 'j1';
   @override
@@ -130,6 +148,9 @@ class FakePlayer implements TimelinePlayer {
   final _play = StreamController<bool>.broadcast();
   double _position = 0;
   bool _playing = false;
+
+  /// The music goes on to a moment.
+  void reach(double t) => _pos.add(_position = t);
 
   @override
   Stream<double> get positions => _pos.stream;

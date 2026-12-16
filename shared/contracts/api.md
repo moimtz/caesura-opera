@@ -169,6 +169,26 @@ The section's `.lrc` text (`text/plain; charset=utf-8`), exactly as the export w
 - Without it: **202** `{"job": "<id>"}`; the files are written by a job (below). Files that already exist need a
   decision (or `if_exists` in the options), else **400** `files_exist`.
 
+## The score
+
+### `GET /projects/<id>/score`
+
+`{"pages": 496, "bars": [[time, page, left, top, right, bottom], ...]}`: the bar that sounds at each moment (pages from 1, sides
+as shares of the page). `bars` is empty until the recording has been followed on this score (by the automatic cuts or by
+`follow`); it is kept in the project file. **404** `no_score` or `score_missing` (the PDF was moved).
+
+### `POST /projects/<id>/score`
+
+`{"path": "<PDF>"}` sets the score. **200** the project.
+
+### `GET /projects/<id>/score/pages/<n>.png`
+
+The picture of a page. The next ones are drawn at the same time, so that turning the page is immediate.
+
+### `POST /projects/<id>/follow`
+
+Finds the bar that sounds at each moment without touching the cuts: **202** `{"job": "..."}`. **409** `busy`.
+
 ## Analyses and jobs
 
 ### `POST /projects/<id>/auto`
