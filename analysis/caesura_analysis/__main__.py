@@ -7,6 +7,7 @@
     adaptive [references...]       audio cuts as if the user had confirmed the first 30 % of each opera
     cuts <reference>               audio cuts proposed for a reference's audio (JSON on stdout)
     structure <score.pdf> [--reference <ref.json>]   the structure read from a full score (and how it matches)
+    map <score.pdf> [--pages 1-12,84]                how the app reads the pages: data/analysis/<score>/report.html
 """
 
 from __future__ import annotations
@@ -31,6 +32,9 @@ def main(argv: list[str] | None = None) -> int:
     st = sub.add_parser("structure")
     st.add_argument("pdf", type=Path)
     st.add_argument("--reference", type=Path)
+    mp = sub.add_parser("map")
+    mp.add_argument("pdf", type=Path)
+    mp.add_argument("--pages", default="1-12", help="1-based pages: 1-12,84,90-92")
     cu = sub.add_parser("cuts")
     cu.add_argument("reference", type=Path)
     args = parser.parse_args(argv)
@@ -62,6 +66,17 @@ def main(argv: list[str] | None = None) -> int:
         from caesura_analysis.tasks.audio_cuts import run as audio_cuts
 
         print(json.dumps(audio_cuts({"files": reference.load(args.reference)["files"]}), indent=1))
+    elif args.command == "map":
+        from caesura_analysis.score import layout, ocr, report
+
+        chosen: list[int] = []
+        for part in args.pages.split(","):
+            a, _, b = part.partition("-")
+            chosen += list(range(int(a) - 1, int(b or a)))
+        words = ocr.words_many(str(args.pdf), chosen, langs="ita+deu", psm=11)
+        maps = [layout.build(str(args.pdf), p, words=words[p]) for p in chosen]
+        layout.in_order(maps)
+        print(report.write(str(args.pdf), maps, args.pdf.stem))
     elif args.command == "structure":
         from caesura_analysis.score import structure
         from caesura_analysis.evaluation.structure import compare

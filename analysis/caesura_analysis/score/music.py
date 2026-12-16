@@ -29,6 +29,9 @@ GERMAN = {"der", "die", "das", "und", "ich", "nicht", "mein", "dein", "ist", "zu
           "mich", "dich", "wie", "was", "so", "nur", "du", "er", "sie", "wir", "ihr", "auf", "mit", "von"}
 
 
+INSTRUMENTAL = ("overture", "prelude")
+
+
 @dataclass
 class TextLine:
     text: str  # syllables joined into words
@@ -94,67 +97,47 @@ def _looks_sung(row: list[Word]) -> bool:
 
 
 def read_page(pdf: str, page: int, words: list[Word] | None = None) -> PageReading:
-    staves = pages.staves(pdf, page)
-    ws = words if words is not None else ocr.words(pdf, page, langs="ita+deu", psm=11)
-    reading = PageReading(page, staves=len(staves))
-    if not ws:
-        return reading
-    height = max(w.bottom for w in ws)
+    """What a page says, from its map (score/layout.py): headings, tempos, staff labels and sung lines."""
+    from caesura_analysis.score import layout
 
-    def staff_at(y: float) -> int | None:
-        for i, s in enumerate(staves):
-            if s.top - s.spacing * 0.7 <= y <= s.bottom + s.spacing * 0.7:
-                return i
-        return None
+    return reading_of(layout.build(pdf, page, words=words, notes=False))
 
-    def staff_above(y: float) -> int | None:
-        above = [i for i, s in enumerate(staves) if s.bottom < y]
-        return above[-1] if above else None
 
-    off = [w for w in ws if w.conf > 30 and (staff_at(w.cy) is None or (staves and w.right < staves[0].left - 5))]
-    from caesura_analysis.score.toc import _rows
-
-    rows = _rows(off)
-    first_top = staves[0].top if staves else height
-    body = median(w.height for w in off) if off else 0  # the usual height of text on the page
-    left_edge = min((s.left for s in staves), default=0)
-    seen_lines: dict[int, int] = {}
-    for row in rows:
-        text = " ".join(w.text for w in row).strip()
-        y = int(min(w.top for w in row))
-        if not text:
-            continue
-        # the printed page number: a lone number in a top corner
-        if y < height * 0.06 and re.fullmatch(r"\d{1,3}", text):
-            reading.number = text
-            continue
-        # labels of the staves, left of the staves
-        if staves and max(w.right for w in row) < left_edge - 5:
-            i = staff_at(median(w.cy for w in row))
-            if i is not None:
-                reading.labels.append((i, text))
-            continue
-        low = fold(text)
-        tempo_like = any(w.strip(".,:;()") in TEMPO_WORDS for w in low.split()[:3])
-        tall = median(w.height for w in row) >= 1.25 * body
-        heading_like = bool((_NUMBER.match(text) and len(row) <= 8)
-                            or (re.match(r"^(atto|act|akt)\b", low) and len(row) <= 4)
-                            or (kind_of(text) and tall and len(row) <= 5 and not _looks_sung(row)))
-        if heading_like and not tempo_like:
-            reading.headings.append((y, text))
-            continue
-        if tempo_like and len(row) <= 6 and not _looks_sung(row):
-            reading.tempos.append((staff_above(y + 1) if y > first_top else -1, y, text))
-            continue
-        if staves and y > first_top and _looks_sung(row):
-            i = staff_above(y)
-            if i is None:
-                continue
-            nth = seen_lines.get(i, 0)
-            seen_lines[i] = nth + 1
-            joined = join_syllables(text)
-            reading.lyrics.append(TextLine(joined, i, y, language(joined), translation=nth > 0))
+def reading_of(pm) -> PageReading:
+    """A page reading from its map."""
+    page = pm.page
+    reading = PageReading(page, number=pm.number, staves=len(pm.staves))
+    for t in pm.texts:
+        top = t.box[1]
+        if t.role == "heading":
+            reading.headings.append((top, t.text))
+        elif t.role == "tempo" and t.zone in ("top", "above_system"):
+            # a tempo marking above a system (the ones over the strings repeat it)
+            reading.tempos.append((t.staff if t.staff is not None else -1, top, t.text))
+        elif t.role in ("lyric", "translation") and t.staff is not None:
+            joined = join_syllables(t.text)
+            reading.lyrics.append(TextLine(joined, t.staff, top, language(joined), translation=t.role == "translation"))
+    reading.labels = [(s.index, s.label) for s in pm.staves if s.label]
     return reading
+
+
+def _map_page(job: tuple[str, int]):
+    from caesura_analysis.score import layout
+
+    return layout.build(job[0], job[1], notes=False)
+
+
+def read_score(pdf: str, chosen: list[int], workers: int | None = None) -> list[PageReading]:
+    """Many pages, mapped in parallel and then understood in order (see layout.in_order)."""
+    import os
+    from concurrent.futures import ProcessPoolExecutor
+
+    from caesura_analysis.score import layout
+
+    with ProcessPoolExecutor(workers or max(1, (os.cpu_count() or 2) - 1)) as pool:
+        maps = list(pool.map(_map_page, [(pdf, p) for p in chosen], chunksize=4))
+    layout.in_order(maps)
+    return [reading_of(m) for m in maps]
 
 
 def label_of(reading: PageReading, staff: int) -> str | None:
@@ -183,16 +166,22 @@ def events(readings: list[PageReading]) -> list[Event]:
                 out.append(Event(r.page, y, "act", text))
             elif _NUMBER.match(text):
                 out.append(Event(r.page, y, "number", text))
-            else:
+            elif kind_of(text):
                 out.append(Event(r.page, y, "section", text))
         for staff, y, text in r.tempos:
             out.append(Event(r.page, y, "tempo", text))
     out.sort(key=lambda e: (e.page, e.y))
-    # a tempo marking repeated on the same page (each system restates it) is one event
+    # a tempo is an event only when it changes: the same words again (metronome marks aside) are not new
     merged: list[Event] = []
+    last_tempo = ""
     for e in out:
-        if e.kind == "tempo" and merged and merged[-1].page == e.page and merged[-1].kind in ("tempo", "number", "section"):
-            continue
+        if e.kind == "tempo":
+            key = re.sub(r"[^a-z ]", "", fold(e.text)).strip()
+            if key == last_tempo or (merged and merged[-1].page == e.page and merged[-1].kind in ("number", "section")):
+                continue
+            last_tempo = key
+        elif e.kind in ("number", "act"):
+            last_tempo = ""
         merged.append(e)
     return merged
 
@@ -221,6 +210,7 @@ def structure(readings: list[PageReading], language_wanted: str = "it") -> list[
     out: list[dict] = []
     act, number, number_kind = 1, None, None
     last_value = 0
+    instrumental = False
     evs = events(readings)
     for k, e in enumerate(evs):
         nxt = (evs[k + 1].page, evs[k + 1].y) if k + 1 < len(evs) else None
@@ -254,7 +244,14 @@ def structure(readings: list[PageReading], language_wanted: str = "it") -> list[
             if number_kind not in ("introduzione", "finale", "scena", None):
                 continue
             kind = "movement"
-        incipit, singer = first_lyrics(readings, (e.page, e.y), nxt, language_wanted)
+        if e.kind != "tempo":
+            instrumental = kind in INSTRUMENTAL
+        if instrumental:  # nobody sings until the next heading
+            incipit, singer = "", None
+            if e.kind == "tempo":
+                continue
+        else:
+            incipit, singer = first_lyrics(readings, (e.page, e.y), nxt, language_wanted)
         tempo = e.text if e.kind == "tempo" else None
         if out and incipit and out[-1]["incipit"] == incipit:
             continue  # two events before the same sung line: one section

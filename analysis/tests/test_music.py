@@ -70,3 +70,14 @@ def test_structure_from_page_headings_without_a_table_of_contents():
         (1, "II", "movement", "Partite? Crudele!", "CONTESSA"),
     ]
     assert all(s["incipit"] != "Von meiner schönen Unbekannten" for s in secs)  # the translation is not the incipit
+
+
+def test_nobody_sings_in_a_prelude():
+    """Until the next heading, what looks like sung text under an instrument is not."""
+    prelude = music.PageReading(0, headings=[(100, "Preludio")], tempos=[(-1, 120, "Andante sostenuto")],
+                                lyrics=[music.TextLine("la mi per che", 0, 300, "it")])
+    first = music.PageReading(1, headings=[(100, "N° 1. Introduzione")],
+                              lyrics=[music.TextLine("Della mia bella incognita", 0, 300, "it")])
+    found = music.structure([prelude, first])
+    assert [(x["kind"], x["incipit"]) for x in found][0] == ("prelude", "")
+    assert found[-1]["incipit"].startswith("Della mia bella")
