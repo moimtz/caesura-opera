@@ -43,13 +43,18 @@ def tuning(name: str | None) -> int:
 
 def _staff_notes(s: StaffMap, bars: list[tuple[int, int]]) -> list[tuple[int, float, int, str]]:
     """(bar, place, pitch class, kind) of the notes of a staff."""
+    shift = tuning(s.tuned_in)
+    return [(k, place, (SEMITONES[step % 7] + alter + shift) % 12, kind) for k, place, step, alter, kind in written(s, bars)]
+
+
+def written(s: StaffMap, bars: list[tuple[int, int]]) -> list[tuple[int, float, int, int, str]]:
+    """(bar, place, step, alteration, kind) of the notes of a staff as they are written. Steps count from C0, 7 to an octave."""
     if s.clef not in TOP_LINE or not s.noteheads:
         return []
     altered = {step: 0 for step in range(7)}
     for step in (SHARPS[:s.key] if s.key > 0 else SHARPS[::-1][:-s.key]):
         altered[step] = 1 if s.key > 0 else -1
     marks = [(q.box[2], q.kind, _mark_height(q.kind, q.box)) for q in s.symbols if q.kind in ALTERS]
-    shift = tuning(s.tuned_in)
     out = []
     for k, (x0, x1) in enumerate(bars):
         local: dict[int, int] = {}  # accidentals hold until the barline, for their own height
@@ -62,8 +67,7 @@ def _staff_notes(s: StaffMap, bars: list[tuple[int, int]]) -> list[tuple[int, fl
                     local[place] = ALTERS[kind]
             step = TOP_LINE[s.clef] - place
             alter = local.get(place, altered[step % 7])
-            pitch = (SEMITONES[step % 7] + alter + shift) % 12
-            out.append((k, (n.x - x0) / max(1, x1 - x0), pitch, n.kind))
+            out.append((k, (n.x - x0) / max(1, x1 - x0), step, alter, n.kind))
     return out
 
 
@@ -72,9 +76,9 @@ def _mark_height(kind: str, box: tuple[int, int, int, int]) -> float:
     return box[1] + (0.72 if kind == "flat" else 0.5) * (box[3] - box[1])
 
 
-def bars(pm: PageMap) -> list[Bar]:
-    """The bars of a page, in order, with the notes of all its staves."""
-    found: list[Bar] = []
+def spans(pm: PageMap) -> list[tuple[int, list[StaffMap], list[tuple[int, int]]]]:
+    """The bars of each system of a page: (system, its staves, where each bar begins and ends)."""
+    found = []
     for sy in pm.systems:
         staves = [pm.staves[i] for i in sy.staves]
         if not staves:
@@ -86,10 +90,17 @@ def bars(pm: PageMap) -> list[Bar]:
         edges = [int(start - 0.3 * spacing), *lines]
         if not lines or sy.right - lines[-1] > 4 * spacing:
             edges.append(sy.right)
-        spans = [(a, b) for a, b in zip(edges, edges[1:]) if b - a >= 2.5 * spacing]
-        own = [Bar(pm.page, sy.index, a, b, sy.top) for a, b in spans]
+        found.append((sy.index, staves, [(a, b) for a, b in zip(edges, edges[1:]) if b - a >= 2.5 * spacing]))
+    return found
+
+
+def bars(pm: PageMap) -> list[Bar]:
+    """The bars of a page, in order, with the notes of all its staves."""
+    found: list[Bar] = []
+    for system, staves, edges in spans(pm):
+        own = [Bar(pm.page, system, a, b, pm.systems[system].top) for a, b in edges]
         for s in staves:
-            for k, place, pitch, kind in _staff_notes(s, spans):
+            for k, place, pitch, kind in _staff_notes(s, edges):
                 own[k].notes.append((round(min(0.999, max(0.0, place)), 3), pitch, kind))
         found += own
     return found

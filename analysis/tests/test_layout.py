@@ -2,6 +2,7 @@
 
 import json
 
+import numpy as np
 import pymupdf
 import pytest
 
@@ -156,3 +157,32 @@ def test_directions_and_marks_are_not_sung():
 def test_a_spread_crescendo_is_not_sung():
     assert layout._is_expression("Scen - - do") and layout._is_expression("cre - scen - do")
     assert not layout._is_expression("scendi, o dolce")
+
+
+def _lines(height: int, width: int, rows: list[int], thick: int = 3) -> np.ndarray:
+    dark = np.zeros((height, width), bool)
+    for y in rows:
+        dark[y:y + thick, 20:width - 20] = True
+    return dark
+
+
+def test_a_staff_is_placed_on_its_lines_at_full_size():
+    """Found at half size, a staff may be a pixel off there, two here: on a small staff that is another note."""
+    dark = _lines(200, 400, [50, 61, 72, 83, 94])
+    s = pages.exact(pages.Staff(49, 93, 20, 380), dark)
+    assert (s.top, s.bottom) == (51, 95)
+
+
+def test_a_head_between_two_staves_belongs_to_where_its_ledger_lines_lead():
+    """A note on two ledger lines above the lower staff is also, for the upper one, a note far below it."""
+    sp = 12
+    upper = layout.StaffMap(0, 100, 100 + 4 * sp, 20, 580, system=0)
+    lower = layout.StaffMap(1, 220, 220 + 4 * sp, 20, 580, system=0)
+    clean = np.zeros((400, 600), bool)
+    for y in (220 - sp, 220 - 2 * sp):  # the ledger lines of the lower staff, under the head
+        clean[y - 1:y + 2, 290:312] = True
+    from caesura_analysis.score.symbols import Head
+    upper.noteheads = [Head(300, 220 - 2 * sp, "filled")]
+    lower.noteheads = [Head(301, 220 - 2 * sp, "filled")]
+    layout._own_heads([upper, lower], clean)
+    assert not upper.noteheads and len(lower.noteheads) == 1

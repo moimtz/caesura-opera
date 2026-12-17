@@ -14,6 +14,9 @@
     template <reference> <audio...> [--out labels.txt]   the sections of a recording already cut, found in another one
                                    (several files are one after the other); Audacity labels, to import in the app
     structure <score.pdf> [--reference <ref.json>]   the structure read from a full score (and how it matches)
+    musicxml <score.pdf> [--pages 80-90] [--language it] [--out x.mxl]   the score (or a passage) as MusicXML (its rhythm is not read: see score/musicxml.py)
+    sound <score.mxl> [--bars 120-160] [--tempo 90]  what was read, as a WAV, to judge it by ear
+    form <score.mxl|.musicxml> [--out x.html]        the form of a piece: its tree, with the reasons for each part
     map <score.pdf> [--pages 1-12,84] [--whole]      how the app reads the pages, what its rules correct and where they would
                                    cut: data/analysis/<score>/report.html
 """
@@ -24,6 +27,15 @@ import argparse
 import json
 import sys
 from pathlib import Path
+
+
+def _page_list(text: str) -> list[int]:
+    """"1-12,84" -> 0-based pages."""
+    chosen: list[int] = []
+    for part in text.split(","):
+        a, _, b = part.partition("-")
+        chosen += list(range(int(a) - 1, int(b or a)))
+    return chosen
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -59,6 +71,19 @@ def main(argv: list[str] | None = None) -> int:
     mp.add_argument("--pages", default="1-12", help="1-based pages: 1-12,84,90-92")
     mp.add_argument("--whole", action="store_true", help="read all the pages, so that the rules see what comes before; show the chosen ones")
     mp.add_argument("--language", default="it", help="the sung one")
+    mx = sub.add_parser("musicxml")
+    mx.add_argument("pdf", type=Path)
+    mx.add_argument("--language", default="it", help="the sung one")
+    mx.add_argument("--out", type=Path)
+    mx.add_argument("--pages", default="", help="1-based pages, to try a passage: 80-90,120")
+    so = sub.add_parser("sound")
+    so.add_argument("score", type=Path)
+    so.add_argument("--bars", default="", help="from 1: 120-160")
+    so.add_argument("--tempo", type=float, default=90.0, help="quarter notes in a minute")
+    so.add_argument("--out", type=Path)
+    fo = sub.add_parser("form")
+    fo.add_argument("score", type=Path)
+    fo.add_argument("--out", type=Path)
     cu = sub.add_parser("cuts")
     cu.add_argument("reference", type=Path)
     args = parser.parse_args(argv)
@@ -71,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"count": count, "files": {p: str(pages.render(str(args.pdf), p - 1)) for p in asked if 0 < p <= count}}))
         return 0
 
+    from caesura_analysis import REPO_ROOT
     from caesura_analysis.evaluation import metrics, reference
 
     if args.command == "reference":
@@ -109,10 +135,7 @@ def main(argv: list[str] | None = None) -> int:
 
         languages.use(args.language)
 
-        chosen: list[int] = []
-        for part in args.pages.split(","):
-            a, _, b = part.partition("-")
-            chosen += list(range(int(a) - 1, int(b or a)))
+        chosen = _page_list(args.pages)
         pdf = str(args.pdf)
         if args.whole:
             whole = music.map_pages(pdf, list(range(pages.page_count(pdf))), notes="heads")
@@ -120,6 +143,28 @@ def main(argv: list[str] | None = None) -> int:
             print(report.write(pdf, chosen_maps, args.pdf.stem, whole=whole))
         else:
             print(report.write(pdf, music.map_pages(pdf, chosen, notes=True), args.pdf.stem))
+    elif args.command == "musicxml":
+        from caesura_analysis.tasks.score_cuts import auto
+
+        print(auto.musicxml_of(str(args.pdf), args.out or REPO_ROOT / "data" / "analysis" / args.pdf.stem / f"{args.pdf.stem}.mxl",
+                               args.language, only=_page_list(args.pages) if args.pages else None))
+    elif args.command == "sound":
+        from caesura_analysis.score import sound
+
+        first, _, last = args.bars.partition("-")
+        out = args.out or REPO_ROOT / "data" / "analysis" / args.score.stem / f"sound{'-' + args.bars if args.bars else ''}.wav"
+        print(sound.write(args.score, out, int(first or 1), int(last or first or 10 ** 6), args.tempo))
+    elif args.command == "form":
+        from caesura_analysis.form import analyse, reader
+        from caesura_analysis.form import report as form_report
+
+        piece = reader.read(args.score)
+        root = analyse.analyse(piece)
+        out = args.out or REPO_ROOT / "data" / "analysis" / args.score.stem / "form.html"
+        form_report.write(piece, root, out)
+        out.with_suffix(".json").write_text(json.dumps(root.to_json(), ensure_ascii=False, indent=1), encoding="utf-8")
+        print("\n".join(analyse.lines(root)))
+        print(out)
     elif args.command == "structure":
         from caesura_analysis.score import structure
         from caesura_analysis.evaluation.structure import compare

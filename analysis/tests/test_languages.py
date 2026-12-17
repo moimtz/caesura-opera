@@ -33,7 +33,8 @@ def test_another_language_is_another_reading(monkeypatch, tmp_path):
     monkeypatch.setattr(music.pages, "file_key", lambda pdf: "x")
     italian = music._map_file("s.pdf", 3, "heads")
     languages.use("fr")
-    assert italian.name == "v1-heads-0003.pkl" and music._map_file("s.pdf", 3, "heads").name == "v1-heads-fr-0003.pkl"
+    v = music.MAP_VERSION
+    assert italian.name == f"v{v}-heads-0003.pkl" and music._map_file("s.pdf", 3, "heads").name == f"v{v}-heads-fr-0003.pkl"
 
 
 @pytest.mark.parametrize("title, act", [("ATTO SECONDO", 2), ("ACTE III", 3), ("Zweiter Akt", 2), ("DEUXIÈME ACTE", 2), ("ACT 1", 1), ("Acto primero", None)])

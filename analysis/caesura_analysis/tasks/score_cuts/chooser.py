@@ -19,6 +19,7 @@ EXACT = 0.75  # seconds: a point of the sound this close to the cut made by hand
 PLAYED = PLACE_NAMES.index("played")
 TIME_COLUMNS = [*range(len(PLACE_NAMES), len(NAMES)), *(NAMES.index(x) for x in ABOUT_TIME)]
 METER = 0.6  # a double barline with another time signature: a new section more often than not, whatever was learnt
+NEAR = 4.0  # seconds: a cut farther than this from where the walk puts its place needs better reasons in the sound
 SPARSE = 180.0  # seconds: an opera has at least a section for each stretch like this
 MANY_ENTRIES = 20  # with a table of contents this full, the score has little to add to it
 
@@ -57,6 +58,7 @@ class Chooser:
         true = reasons.spoken(found, table, near)
         sure = np.array([max(s, METER) if p.new_meter else s for p, s in zip(found, sure)])
         votes = sum(m.predict_proba(near.features[:, TIME_COLUMNS])[:, 1] for m in self.when) / len(self.when)
+        votes = votes * _nearness(found, near)
         listed = sum("contents" in p.kinds for p in found) >= MANY_ENTRIES
         chosen: list[Cut] = []
         order = sorted(range(len(found)), key=lambda k: (not found[k].certain, -sure[k]))
@@ -89,6 +91,14 @@ class Chooser:
         if found.names != NAMES:
             raise ValueError("the app learnt to cut with other signs: run train-score again")
         return found
+
+
+def _nearness(found: list[Place], near: Pairs) -> np.ndarray:
+    """How believable each point of the sound is by its distance to its place: the sound alone is drawn to any great pause."""
+    walk = np.array([p.time for p in found])[near.place]
+    close = np.array([p.close for p in found])[near.place]
+    far = np.minimum(np.abs(near.times - walk), np.abs(near.times - close))
+    return 0.1 + 0.9 * np.exp(-((far / NEAR) ** 2) / 2)
 
 
 def learn(examples: list[Example], trained_on: list[str] | None = None, ear: object = None) -> Chooser:

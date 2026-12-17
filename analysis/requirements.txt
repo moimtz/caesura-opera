@@ -11,3 +11,4 @@ pymupdf>=1.24
 pillow>=10
 scipy>=1.13
 faster-whisper>=1.2  # hears the sung words, on this computer; its model (about 150 MB) is fetched the first time
+wordfreq>=3.1  # how usual each word is, to mend the sung text (without it, the text stays as it was read)

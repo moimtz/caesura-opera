@@ -1,0 +1,112 @@
+{
+  "_comment": "What is written around the music, by what it tells the player: tempo, change (of tempo, for a while), character, dynamics, technique, players (who plays), place (where the sound comes from), stage (what the actors do), form. short: abbreviations.",
+  "tempo": {
+    "grave": "very slow, solemn", "largo": "broad, very slow", "larghetto": "rather broad", "lento": "slow",
+    "adagio": "slow", "adagietto": "rather slow", "andante": "walking pace", "andantino": "a little quicker than andante",
+    "moderato": "moderate", "allegretto": "rather quick", "allegro": "quick", "vivace": "lively",
+    "vivo": "lively", "presto": "very quick", "prestissimo": "as quick as possible", "maestoso": "majestic",
+    "sostenuto": "sustained", "comodo": "comfortable", "tempo di marcia": "in march time", "tempo di valzer": "in waltz time",
+    "tempo di menuetto": "in minuet time", "alla breve": "two beats in a bar", "l'istesso tempo": "the same beat goes on", "lo stesso tempo": "the same beat goes on",
+    "doppio movimento": "twice as quick", "langsam": "slow", "mäßig": "moderate", "schnell": "quick",
+    "lebhaft": "lively", "bewegt": "moving", "sehr": "very", "lent": "slow",
+    "modéré": "moderate", "vite": "quick", "vif": "lively", "animé": "animated",
+    "assez": "rather"
+  },
+  "change": {
+    "a tempo": "back to the tempo", "tempo primo": "the first tempo again", "tempo i": "the first tempo again", "ritardando": "slowing down",
+    "ritenuto": "held back", "rallentando": "slowing down", "allargando": "broadening", "slargando": "broadening",
+    "largamente": "broadly", "accelerando": "speeding up", "affrettando": "hurrying", "stringendo": "pressing on",
+    "incalzando": "pressing on", "animando": "livelier", "più mosso": "quicker", "meno mosso": "slower",
+    "più animato": "livelier", "più lento": "slower", "più presto": "quicker", "più allegro": "quicker",
+    "più stretto": "tighter", "poco a poco": "little by little", "rubato": "in free time", "senza tempo": "in free time",
+    "a piacere": "freely", "ad libitum": "freely", "colla voce": "following the singer", "col canto": "following the singer",
+    "colla parte": "following the singer", "calando": "softer and slower", "morendo": "dying away", "smorzando": "dying away",
+    "perdendosi": "fading", "en serrant": "pressing on", "retenu": "held back", "au mouvement": "back to the tempo",
+    "im tempo": "in time", "zurückhaltend": "holding back"
+  },
+  "character": {
+    "affettuoso": "tender", "agitato": "agitated", "amoroso": "loving", "animato": "animated",
+    "appassionato": "passionate", "brillante": "brilliant", "buffo": "comic", "cantabile": "singing",
+    "con affetto": "with feeling", "con anima": "with soul", "con brio": "with spirit", "con calore": "warmly",
+    "con dolore": "with grief", "con espressione": "with expression", "con forza": "with strength", "con fuoco": "with fire",
+    "con gioia": "with joy", "con grazia": "with grace", "con ira": "with anger", "con moto": "with movement",
+    "con passione": "with passion", "con slancio": "with dash", "con spirito": "with spirit", "declamato": "declaimed",
+    "deciso": "resolute", "disperato": "desperate", "dolce": "sweet", "dolcissimo": "very sweet",
+    "dolente": "grieving", "doloroso": "painful", "drammatico": "dramatic", "elegante": "elegant",
+    "energico": "energetic", "eroico": "heroic", "espressivo": "expressive", "feroce": "fierce",
+    "funebre": "funereal", "giocoso": "playful", "giusto": "strict", "grandioso": "grand",
+    "grazioso": "graceful", "impetuoso": "impetuous", "lamentoso": "lamenting", "leggero": "light",
+    "lugubre": "mournful", "marcato": "marked", "marziale": "martial", "mesto": "sad",
+    "misterioso": "mysterious", "mosso": "moving", "parlando": "as if speaking", "parlato": "spoken",
+    "pesante": "heavy", "quasi recitativo": "almost a recitative", "religioso": "devout", "risoluto": "resolute",
+    "scherzando": "joking", "semplice": "simple", "solenne": "solemn", "spiritoso": "witty",
+    "tranquillo": "calm", "triste": "sad", "tenero": "tender", "teneramente": "tenderly",
+    "vibrato": "vibrant", "assai": "very", "molto": "very", "non troppo": "not too much",
+    "ma non troppo": "but not too much", "poco": "a little", "più": "more", "meno": "less",
+    "quasi": "almost", "sempre": "always", "subito": "at once", "simile": "in the same way",
+    "avec passion": "with passion", "très": "very", "zart": "tender", "innig": "heartfelt"
+  },
+  "dynamics": {
+    "pianissimo": "very soft", "piano": "soft", "mezzo piano": "rather soft", "mezzo forte": "rather loud",
+    "forte": "loud", "fortissimo": "very loud", "sforzando": "suddenly loud", "forte piano": "loud, then soft",
+    "crescendo": "growing louder", "decrescendo": "growing softer", "diminuendo": "growing softer", "rinforzando": "stronger",
+    "mezza voce": "at half voice", "sotto voce": "in an undertone", "a mezza voce": "at half voice", "a piena voce": "at full voice",
+    "tutta forza": "with all strength", "appena sensibile": "hardly heard"
+  },
+  "technique": {
+    "arco": "with the bow", "coll'arco": "with the bow", "col legno": "with the wood of the bow", "pizzicato": "plucked",
+    "con sordina": "muted", "con sordino": "muted", "senza sordina": "without mute", "senza sordino": "without mute",
+    "divisi": "the section divides", "unisono": "all the same notes", "uniti": "together again", "legato": "joined",
+    "staccato": "detached", "portamento": "gliding", "glissando": "sliding", "tremolo": "trembling",
+    "trillo": "trill", "sul ponticello": "by the bridge", "sul tasto": "over the fingerboard", "sulla quarta corda": "on the fourth string",
+    "flautato": "like a flute", "ottava": "an octave away", "in ottava": "in octaves", "coperti": "covered drums",
+    "chiuso": "stopped horn", "aperto": "open horn", "tenuto": "held", "punta d'arco": "at the point of the bow",
+    "gedämpft": "muted", "avec sourdine": "muted", "loco": "at the written pitch", "segue": "goes on alike",
+    "tacet": "does not play"
+  },
+  "players": {
+    "a due": "both players the same notes", "a 2": "both players the same notes", "a tre": "three players the same notes", "solo": "one player alone",
+    "sola": "one player alone", "soli": "these players alone", "tutti": "everybody", "i solo": "the first alone",
+    "ii solo": "the second alone", "senza bassi": "without basses", "senza fagotti": "without bassoons", "col basso": "with the bass",
+    "colla viola": "with the viola", "coi violini": "with the violins", "come sopra": "as before", "ripieno": "the whole section",
+    "muta in": "changes to another instrument"
+  },
+  "place": {
+    "interno": "behind the scene", "interna": "behind the scene", "di dentro": "from behind", "dentro le scene": "behind the scene",
+    "fuori scena": "off stage", "sul palco": "on the stage", "in lontananza": "in the distance", "da lontano": "from afar",
+    "dietro la scena": "behind the scene", "in orchestra": "in the pit", "derrière la scène": "behind the scene", "dans la coulisse": "off stage",
+    "hinter der scene": "behind the scene", "auf dem theater": "on the stage"
+  },
+  "stage": {
+    "a parte": "aside", "da sè": "aside", "fra sè": "to himself", "tra sè": "to himself",
+    "parte": "leaves", "partono": "leave", "esce": "goes out", "escono": "go out",
+    "entra": "comes in", "entrano": "come in", "s'alza": "gets up", "si alza": "gets up",
+    "cade": "falls", "muore": "dies", "ride": "laughs", "ridendo": "laughing",
+    "piangendo": "weeping", "s'inginocchia": "kneels", "s'avvicina": "comes near", "si allontana": "goes away",
+    "s'ode": "is heard", "si ode": "is heard", "batte": "knocks", "canta": "sings",
+    "legge": "reads", "scrive": "writes", "guardando": "looking", "abbracciandolo": "embracing him",
+    "abbracciandola": "embracing her", "s'abbracciano": "they embrace", "cala la tela": "the curtain falls", "cala il sipario": "the curtain falls",
+    "si alza la tela": "the curtain rises", "tela": "curtain", "sipario": "curtain", "fine dell'atto": "end of the act",
+    "attacca": "goes on without a pause", "attacca subito": "goes on at once", "il sort": "goes out", "elle sort": "goes out",
+    "entre": "comes in", "rideau": "curtain", "ab": "leaves", "vorhang": "curtain"
+  },
+  "form": {
+    "da capo": "from the beginning", "dal segno": "from the sign", "al fine": "to the end", "fine": "end",
+    "coda": "closing part", "prima volta": "first time", "seconda volta": "second time", "replica": "repeat",
+    "si replica": "repeated", "ritornello": "returning passage", "g.p.": "everybody rests", "pausa generale": "everybody rests",
+    "corona": "pause", "lunga": "long pause", "cadenza": "free solo passage"
+  },
+  "short": {
+    "allo": "allegro", "all": "allegro", "andte": "andante", "and": "andante", "andno": "andantino", "mod": "moderato",
+    "modto": "moderato", "maest": "maestoso", "sost": "sostenuto", "rit": "ritardando", "ritard": "ritardando", "riten": "ritenuto",
+    "rall": "rallentando", "accel": "accelerando", "affrett": "affrettando", "string": "stringendo", "allarg": "allargando", "cresc": "crescendo",
+    "decresc": "decrescendo", "dim": "diminuendo", "dimin": "diminuendo", "rinf": "rinforzando", "sfz": "sforzando", "sf": "sforzando",
+    "fz": "sforzando", "fp": "forte piano", "p": "piano", "pp": "pianissimo", "ppp": "pianissimo", "mp": "mezzo piano",
+    "mf": "mezzo forte", "f": "forte", "ff": "fortissimo", "fff": "fortissimo", "pizz": "pizzicato", "stacc": "staccato",
+    "leg": "legato", "legg": "leggero", "div": "divisi", "unis": "unisono", "espr": "espressivo", "espress": "espressivo",
+    "express": "espressivo", "dolciss": "dolcissimo", "cantab": "cantabile", "con sord": "con sordina", "senza sord": "senza sordina", "tempo i°": "tempo primo",
+    "tempo 1": "tempo primo", "i° tempo": "tempo primo", "ten": "tenuto", "smorz": "smorzando", "perd": "perdendosi", "marc": "marcato",
+    "int": "interno", "menuetto": "tempo di menuetto", "minuetto": "tempo di menuetto", "d.c": "da capo", "d.s": "dal segno", "ad lib": "ad libitum",
+    "a piac": "a piacere", "sim": "simile", "trem": "tremolo", "legato assai": "legato", "animato assai": "animato"
+  }
+}

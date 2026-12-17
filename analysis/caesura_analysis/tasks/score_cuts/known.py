@@ -18,6 +18,7 @@ from caesura_analysis.tasks.score_cuts.events import Score, _add_contents
 LIKE = 0.6  # likeness from which a line of the score can be the first words of a part
 LETTERS = 22  # of the first words: longer ones go on in the next line
 NEAREST = 24  # lines looked at closely for each part
+OWN_NUMBERS = 3  # printed in the score: with them, the divisions of the catalogue are only proposals
 FITS = 0.35  # share of the parts that must be found
 CROWD = re.compile(r"^(tutti|coro|chor|choeur|chorus|all\b|i |gli |le |die |les |the )")  # nobody in particular
 
@@ -73,14 +74,18 @@ def locate(parts: list[dict[str, Any]], sung: list) -> list[Entry]:
 
 def add(score: Score, works: list[dict[str, Any]]) -> None:
     """Gives the score what a catalogue knows of it: the work whose parts fit it best. Where the score has no table of contents of its
-    own, the parts take its place; and they tell how the first words and the characters are spelt."""
+    own, the parts take its place; and they tell how the first words and the characters are spelt. A catalogue often divides more
+    finely than the score, so when the score has numbers its parts are not sections for certain."""
     best: list[Entry] = []
     for w in works:
         found = locate(w["parts"], score.sung)
         if len(found) > len(best):
             best, score.parts = found, w["parts"]
     if best and not any(e.kind == "contents" for e in score.events):
+        numbered = sum(e.kind == "number" for e in score.events) >= OWN_NUMBERS
         _add_contents(score.events, best, score.sung)
+        for e in score.events:
+            e.sure = e.kind != "contents" or not numbered
         score.events.sort(key=lambda e: e.bar)
 
 

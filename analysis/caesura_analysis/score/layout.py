@@ -240,6 +240,44 @@ def _under_notes(row: list[Word], staff: StaffMap) -> float:
     return float(np.mean(near))
 
 
+def _off(s: StaffMap, y: float) -> float:
+    """How far a height is from a staff, in spaces: 0 on it."""
+    return max(s.top - y, y - s.bottom, 0) / s.spacing
+
+
+def _beyond(clean: np.ndarray, s: StaffMap, x: float, y: float) -> bool:
+    """Whether a ledger line lies past a head, on the side away from a staff: the ledger lines of a note go from it to its
+    own staff, so then the note is not this staff's."""
+    if s.top <= y <= s.bottom:
+        return False
+    sp, way = s.spacing, (1 if y > s.bottom else -1)
+    a, b = max(0, int(x - 0.9 * sp)), int(x + 0.9 * sp)
+    for off in (0.5, 1.0):
+        row = y + way * off * sp
+        band = clean[max(0, int(row - 0.2 * sp)):int(row + 0.2 * sp) + 1, a:b]
+        if band.size and band.mean(axis=1).max() >= 0.8:
+            return True
+    return False
+
+
+def _own_heads(staves: list[StaffMap], clean: np.ndarray) -> None:
+    """A head between two staves is found by both: the note on the ledger lines of one is, for the other, a note far
+    away on lines that are not its own. It belongs to the staff its ledger lines lead to, else to the nearer one."""
+    for a, b in zip(staves, staves[1:]):
+        if a.system != b.system or not a.noteheads or not b.noteheads:
+            continue
+        near = 0.5 * min(a.spacing, b.spacing)
+        lost_a, lost_b = set(), set()
+        for i, p in enumerate(a.noteheads):
+            for j, q in enumerate(b.noteheads):
+                if abs(p.x - q.x) < near and abs(p.y - q.y) < near:
+                    not_a, not_b = _beyond(clean, a, p.x, p.y), _beyond(clean, b, q.x, q.y)
+                    to_b = not_a if not_a != not_b else _off(a, p.y) > _off(b, q.y)
+                    (lost_a if to_b else lost_b).add(i if to_b else j)
+        a.noteheads = [p for i, p in enumerate(a.noteheads) if i not in lost_a]
+        b.noteheads = [q for j, q in enumerate(b.noteheads) if j not in lost_b]
+
+
 def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, notes: bool | str = True,
           label_ocr: bool = True, band_ocr: bool = True) -> PageMap:
     """The map of a page. Without `notes`, the symbols and noteheads are left out (faster);
@@ -249,7 +287,7 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
     img = _load(pdf, page, dpi)
     dark = img < 140
     h, w = dark.shape
-    raw = pages.staves(pdf, page, dpi)
+    raw = [pages.exact(s, dark) for s in pages.staves(pdf, page, dpi)]
     staves = [StaffMap(i, s.top, s.bottom, s.left, s.right) for i, s in enumerate(raw)]
     clean = symbols.erase_lines(dark, staves) if staves else dark
     for s in staves:
@@ -285,6 +323,8 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
                 s.symbols = [q for q in s.symbols if not any(_overlap(q.box, t.box) > 0.3 for t in strokes)] + strokes
                 s.noteheads = [n for n in heads if not any(t.box[0] <= n.x <= t.box[2] and t.box[1] <= n.y <= t.box[3]
                                                            for t in strokes)]
+    if notes:
+        _own_heads(staves, clean)
 
     pm = PageMap(page, w, h, dpi, staves=staves, systems=systems)
     ws = words if words is not None else ocr.words(pdf, page, langs=languages.page_codes(languages.sung()), psm=11)

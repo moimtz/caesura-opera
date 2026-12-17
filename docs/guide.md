@@ -5,7 +5,8 @@ Install from scratch and use, step by step. (v0.1.0: only the skeleton runs; thi
 ## What you need
 
 - Windows 11 and Git Bash.
-- Python 3.12 or newer for the engine, and a Python that PyTorch supports (3.12 or 3.13) for the analysis.
+- Python 3.12 or newer for the engine, and 3.12 for the analysis.
+- Tesseract OCR, with the languages of your scores.
 - ffmpeg and ffprobe on the `PATH` (from phase 4, for export).
 - Flutter (stable) to build the app.
 

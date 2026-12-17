@@ -1,8 +1,13 @@
 """Cuts with the score: following a recording, the places to cut, their names, and the table of contents."""
 
+import itertools
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 
+from caesura_analysis.score import toc
 from caesura_analysis.score.changes import Change
 from caesura_analysis.score.layout import PageMap, StaffMap, SystemMap, TextItem
 from caesura_analysis.score.pitches import Bar
@@ -200,3 +205,15 @@ def test_without_numbers_the_best_places_are_taken():
     assert len(cuts) == pytest.approx(40 * 60 / chooser.SPARSE, abs=1)
     few[5].new_meter = True
     assert few[5] in [c.place for c in model.cuts(few, table[quiet], none)]
+
+
+def test_every_kind_is_one_the_project_accepts():
+    """The catalogue may number a part without saying what it is: its kind is then an empty text, which no project takes."""
+    contract = Path(__file__).resolve().parents[2] / "shared" / "contracts" / "project.schema.json"
+    accepted = set(json.loads(contract.read_text(encoding="utf-8"))["$defs"]["SectionKind"]["enum"])
+    read = [None, "", "other", *(kind for _, kind in toc.KINDS)]
+    for listed, titled, number_kind in itertools.product(read, repeat=3):
+        for dry, new_number in itertools.product((False, True), repeat=2):
+            assert assemble._kind(listed, titled, dry, new_number, number_kind) in accepted
+    assert assemble._kind("", None, False, True, "") == "movement"
+    assert assemble._kind("", None, True, True, "") == "recitativo"

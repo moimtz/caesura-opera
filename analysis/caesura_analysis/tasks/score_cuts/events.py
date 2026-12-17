@@ -17,6 +17,7 @@ from caesura_analysis.score.toc import _ACT_WORDS, ACT_LINE, ACT_WORD, fold, kin
 from caesura_analysis.tasks.score_cuts import contents
 
 KINDS = ("act", "number", "contents", "heading", "double", "tempo", "scene", "key", "forces", "voice")
+SYLLABLES = 0.05  # share of the words of a line with a note above them: a stage direction has none
 _SCENE = re.compile(r"^(scena|scene|auftritt)\s+(prima|ultima|[ivxlu]+|\d+)\b", re.IGNORECASE)
 
 
@@ -28,6 +29,7 @@ class Event:
     value: str | None = None  # the number's label ("IV"), the act's index
     section_kind: str | None = None
     entry: contents.Entry | None = None  # from the table of contents
+    sure: bool = True  # a section for certain, if it is of a kind that is
 
 
 @dataclass
@@ -132,7 +134,8 @@ def read(maps: list[PageMap], doubles: dict[int, list[tuple[int, int]]] | None =
                 s = m.staves[t.staff]
                 at = bar_at(m.page, s.system, t.box[0])
                 text = music.join_syllables(t.text)
-                if at is not None and sum(c.isalpha() for c in text) >= 3:
+                under = t.notes_under is None or t.notes_under >= SYLLABLES
+                if at is not None and under and sum(c.isalpha() for c in text) >= 3:
                     end = bar_at(m.page, s.system, t.box[2])
                     sung.append(Sung(at, text, s.label, music.language(text), len(text.split()), max(at, end or at)))
         for sy in m.systems:

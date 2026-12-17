@@ -7,10 +7,11 @@ from collections import Counter
 from difflib import SequenceMatcher
 from typing import Any
 
+from caesura_analysis.score import wording
 from caesura_analysis.score.toc import fold
 from caesura_analysis.tasks.score_cuts import follow, known
 from caesura_analysis.tasks.score_cuts.chooser import Cut
-from caesura_analysis.tasks.score_cuts.events import Event, Score
+from caesura_analysis.tasks.score_cuts.events import Event, Score, Sung
 from caesura_analysis.tasks.score_cuts.join import bar_times
 
 SOLO = {"aria", "cavatina", "cabaletta", "canzonetta", "ballata", "romanza", "arioso"}
@@ -84,6 +85,20 @@ def clean_incipit(text: str, words: int = 8) -> str:
     return text[:1].upper() + text[1:]
 
 
+SUNG = 0.15  # a line that reads less like sung text than this is a name or a stage direction
+TRIED = 6  # lines
+
+
+def first_words(lines: list[Sung], language: str, names: frozenset[str]) -> str:
+    """What is sung first: the first line that is sung, without the names printed in it and with its words apart."""
+    own = [s for s in lines if s.language in (language, "?") and s.words >= 2] or lines
+    for s in own[:TRIED]:
+        text = wording.mend(wording.without_labels(s.text, names, language), language, names)
+        if wording.sung(text, names, language) >= SUNG:
+            return text
+    return own[0].text if own else ""
+
+
 SHORT_TEMPOS = ((r"^all[°º'’o]*\.?\s*(?=[a-z]|$)", "allegro "), (r"^and(?:te|[°º'’]*e|[°º'’.])\s*(?=[a-z]|$)", "andante "),
                 (r"\bme[mn]uetto\b", "minuetto"), (r"\bmod(?:to|\.)(?=\s|$)", "moderato"))
 
@@ -107,6 +122,7 @@ def sections(score: Score, w: follow.Walk, cuts: list[Cut], duration: float, lan
     count = len(score.bars)
     starts = bar_times(w, count)
     cast = cast_of(score)
+    names = wording.names_of(cast)
     opening = [e for e in score.events if starts[e.bar] <= 4.0]
     parts: list[tuple[float, float, int, list[Event], list]] = [(0.0, 1.0, 0, opening, [])]
     parts += [(c.time, c.sure, c.place.bar, c.place.events, c.why) for c in cuts if c.time > 2.0]
@@ -131,8 +147,7 @@ def sections(score: Score, w: follow.Walk, cuts: list[Cut], duration: float, lan
         dry = bool(score.secco[min(count - 1, bar + 1)]) or any(e.kind == "tempo" and re.match(r"re[ck]it", fold(e.text)) for e in own)
         kind = _kind(entry.kind if entry else None, title.section_kind if title else None, dry, new_number, number_kind)
         lines = [s for s in score.sung if bar - 1 <= s.bar < max(until, bar + 1)]
-        sung = [s for s in lines if s.language in (language, "?") and s.words >= 2] or lines
-        words = clean_incipit(known.spelt(entry.incipit if entry and entry.incipit else sung[0].text if sung else "", score.parts))
+        words = clean_incipit(known.spelt(entry.incipit if entry and entry.incipit else first_words(lines, language, names), score.parts))
         singers = Counter(filter(None, (singer_of(s.singer, cast) for s in lines)))
         named = entry.singers if entry and entry.singers else [singers.most_common(1)[0][0]] if singers else []
         section = {
@@ -152,8 +167,10 @@ def sections(score: Score, w: follow.Walk, cuts: list[Cut], duration: float, lan
 
 
 def _kind(listed: str | None, titled: str | None, dry: bool, new_number: bool, number_kind: str | None) -> str:
-    """The kind of a section: what the table of contents says, its own title, how it is written, or its number's."""
-    kind = listed or titled
+    """The kind of a section: what the table of contents says, its own title, how it is written, or its number's.
+    The catalogue gives an empty one when its name for the part says none ("No. 5"): it is as if there were none."""
+    kind = listed or titled or None
+    number_kind = number_kind or None
     if kind is None and new_number and number_kind in ("overture", "prelude"):
         kind = number_kind
     if kind is None and dry:

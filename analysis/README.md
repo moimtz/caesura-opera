@@ -1,29 +1,31 @@
 # analysis/
 
-The heavy part: score structure and text (OCR, also bilingual scores), optical music recognition, chroma
-alignment with the recording, voice separation and transcription for the lyrics, boundary snapping and optional
-translation. It runs as its own process, with its own `.venv`, and is called by the engine through
-`shared/contracts/analysis_tasks.md`.
+The heavy part: reading a scanned full score, following the recording on it, choosing the cuts and their names, and working out
+the form of a piece. It has its own `.venv`. The engine runs it as a program for each job (`python -m caesura_analysis auto`),
+as `shared/contracts/analysis_tasks.md` says; it prints its progress and ends.
 
 ```
 analysis/
 ├── caesura_analysis/
-│   ├── audio.py         ffprobe and chunked decoding through ffmpeg (no window)
-│   ├── evaluation/      references (operas cut by hand), metrics of the cuts, structure vs reference
-│   ├── score/           reading a scanned full score: pages (staves), OCR (Tesseract), table of contents, cast,
-│   │                    title → score_structure
-│   ├── service/         HTTP + one job at a time + CPU/GPU choice
-│   └── tasks/           the task registry; one sub-package per task:
-│                        score_structure, score_text, omr, chroma_align, lyrics_align, boundary_snap, translate
-└── tests/               pytest
+│   ├── audio.py             ffprobe and chunked decoding through ffmpeg (no window)
+│   ├── alignment.py         laying one piece of music along another
+│   ├── evaluation/          references (operas cut by hand), metrics of the cuts, structure vs reference
+│   ├── score/               from the picture to the notes: pages, layout, headers, symbols, repeats, OCR, lyrics, instruments,
+│   │                        table of contents; proofread.py corrects it by rules, wording.py mends the sung text, terms.py is the
+│   │                        glossary, musicxml.py writes it all, report.py shows it as a page, sound.py lets you hear it
+│   ├── form/                from MusicXML to the form of a piece, wherever the file comes from: reader, similarity (the piece
+│   │                        compared with itself), signs and evidence (reasons to divide), sonata, analyse (the tree), report
+│   └── tasks/
+│       ├── audio_cuts/      cuts from the sound alone
+│       ├── score_cuts/      cuts with the score: follow (the recording on the score), words (what is heard), places, chooser
+│       │                    (which are cuts, and when), reasons (why), ending (the exact moment), assemble (the names)
+│       └── template_cuts/   the cuts of a recording copied to another one of the same work
+└── tests/                   pytest
 ```
-
-Each task is registered by name with a `run(inputs) -> outputs` function, so a model (for example the
-transcriber or the translator) can be swapped without touching the engine or the app.
 
 ## Setup and tests (PowerShell)
 
-It needs a Python that PyTorch supports (3.12). Without installing a second Python on the PC, [uv](https://docs.astral.sh/uv/)
+It needs Python 3.12. Without installing a second Python on the PC, [uv](https://docs.astral.sh/uv/)
 keeps a private one for this environment only (`winget install astral-sh.uv`, once):
 
 ```powershell
@@ -48,6 +50,14 @@ or in `C:\\Program Files\\Tesseract-OCR`.
 .\.venv\Scripts\python.exe -m caesura_analysis map ..\tests\don_giovanni.pdf --whole --pages 23-26,52
 ```
 
+```powershell
+# the score as MusicXML (pitches as they sound; its rhythm is not read), what was read as sound, and the form of a piece
+.\.venv\Scripts\python.exe -m caesura_analysis musicxml ..\tests\don_giovanni.pdf
+.\.venv\Scripts\python.exe -m caesura_analysis musicxml ..\tests\rigoletto.pdf --pages 20-23 --out ..\data\analysis\rigoletto\passage.mxl
+.\.venv\Scripts\python.exe -m caesura_analysis sound ..\data\analysis\don_giovanni\don_giovanni.mxl --bars 1-30 --tempo 60
+.\.venv\Scripts\python.exe -m caesura_analysis form ..\data\analysis\don_giovanni\don_giovanni.mxl
+```
+
 ## Measuring against operas cut by hand
 
 ```powershell
@@ -61,3 +71,9 @@ The metrics: for every true cut, the distance to the nearest proposed cut (media
 1 s and 3 s); and precision, recall and F at 0.5 s and 3 s (one proposed cut matches one true cut at most).
 
 Each task adds its packages to `requirements.txt` in the phase that brings it.
+
+## Related work
+
+The score reader is compared with, and takes ideas from, [homr](https://github.com/liebharc/homr) (a network that reads one staff at
+a time) and [PartiScan](https://github.com/flog426369/PartiScan) (full orchestral scores). Neither is part of this project: they
+are run apart, only to measure. The test pages are engraved with [Verovio](https://www.verovio.org).

@@ -66,5 +66,5 @@ cases are in `shared/contracts/lrc.md` and `lrc_cases.json`.
 ## Parts
 
 `app` (Flutter) shows and edits; `engine` (light Python) holds every rule: project, naming, LRC, export, local
-API; `analysis` (heavy Python with PyTorch) runs the models as registered tasks, one job at a time. They meet
+API; `analysis` (heavy Python) is a program that the engine runs for each job. They meet
 only through `shared/contracts/` and `shared/data/`.

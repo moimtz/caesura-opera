@@ -10,6 +10,7 @@ import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import lru_cache
+from math import log
 from statistics import median
 
 from caesura_analysis import REPO_ROOT
@@ -25,7 +26,11 @@ AS_WRITTEN = {"voice", "violin", "viola", "cello", "cello_bass", "double_bass", 
 FIFTHS = {"do": 0, "c": 0, "sib": 2, "bb": 2, "b": 2, "la": -3, "a": -3, "mib": 3, "eb": 3, "es": 3, "fa": 1, "f": 1,
           "sol": -1, "g": -1, "re": -2, "d": -2, "mi": -4, "e": -4, "lab": 4, "ab": 4, "as": 4}
 NO_KEY = {"horn", "trumpet", "timpani", "trombone"}  # older scores write their accidentals one by one
-RIGHT, SHORT, WRONG = -0.1, -2.6, -4.6  # how likely a staff is read well, with accidentals missing, or as anything else
+# the accidentals of a key are read one after another until one is not seen: how often that happens with each of them; how many staves
+# seem to have another key, and how many that have none seem to have one. A first guess: each score tells its own (small print
+# loses many)
+USUAL = {"missed": 0.08, "wrong": 0.02, "false": 0.03}
+TIMES = 4  # that the keys and these shares are worked out, one from the other
 TOGETHER = 0.7  # the staves of a system are read badly together now and then
 CHANGE, ANNOUNCED = 5.0, 1.5  # what a new key costs, and after a double barline or a sign that announces it
 BLANK = -3.0  # nothing printed where a piece begins: most likely it has no key
@@ -100,10 +105,35 @@ def _times(systems, marks: list[Mark], changes: dict) -> None:
         time = next((c.time for c in reversed(changes.get(m.page, [])) if c.system == y and c.time), time)
 
 
-def _likely(read: int, key: int) -> float:
-    if read == key:
-        return RIGHT
-    return SHORT if abs(read) < abs(key) and read * key >= 0 else WRONG
+def _likely(read: int, key: int, share: dict[str, float]) -> float:
+    """How likely it is to read a key as another one, as a logarithm."""
+    if not key:
+        return log(1 - share["false"]) if not read else log(share["false"] / 14)
+    if read and read * key < 0 or abs(read) > abs(key):  # an accidental that is not there is hardly ever seen
+        return log(share["wrong"] / 12)
+    seen = abs(read) * log(1 - share["missed"])
+    return log(1 - share["wrong"]) + seen + (log(share["missed"]) if read != key else 0.0)
+
+
+def _shares(systems, keys: list[int], silent: set[int]) -> dict[str, float]:
+    """How this score is read, as the keys that were found say; mixed with the usual shares, as if those were a few more staves.
+    `silent`: systems that do not print their key."""
+    count = Counter()
+    for k, ((_, staves, _), key) in enumerate(zip(systems, keys)):
+        for s in staves if k not in silent else ():
+            if s.instrument not in AS_WRITTEN or not s.clef:
+                continue
+            if not key:
+                count["false" if s.key else "clean"] += 1
+            elif s.key and s.key * key < 0 or abs(s.key) > abs(key):
+                count["wrong"] += 1
+            else:
+                count["staves"] += 1
+                count["seen"] += abs(s.key)
+                count["missed"] += s.key != key
+    return {"missed": (count["missed"] + 60 * USUAL["missed"]) / (count["seen"] + count["missed"] + 60),
+            "wrong": (count["wrong"] + 60 * USUAL["wrong"]) / (count["staves"] + count["wrong"] + 60),
+            "false": (count["false"] + 60 * USUAL["false"]) / (count["false"] + count["clean"] + 60)}
 
 
 def _place(m: PageMap, y: int) -> tuple[int, bool]:
@@ -124,22 +154,39 @@ def left_out(systems) -> set[tuple[int, bool]]:
 def keys_in_force(systems, doubles: dict, changes: dict, omitted: set[tuple[int, bool]] = frozenset()) -> list[int]:
     """The key of the strings in each system: all the systems are decided together, for a key holds until another is printed.
     `omitted`: where no key printed does not mean that there is none."""
+    silent = {k for k, (m, staves, y) in enumerate(systems) if _place(m, y) in omitted and _blank(staves)}
+    share = USUAL
+    keys: list[int] = []
+    for _ in range(TIMES):
+        found = _decide(systems, doubles, changes, silent, share)
+        if found == keys:
+            break
+        keys, share = found, _shares(systems, found, silent)
+    return keys
+
+
+def _blank(staves: list[StaffMap]) -> bool:
+    own = [s.key for s in staves if s.instrument in AS_WRITTEN and s.clef]
+    return bool(own) and 2 * sum(r == 0 for r in own) >= len(own)
+
+
+def _decide(systems, doubles: dict, changes: dict, silent: set[int], share: dict[str, float]) -> list[int]:
     states = range(-7, 8)
     total = {k: 0.0 for k in states}
     back: list[dict[int, int]] = []
     before: tuple[int, int] | None = None
     dry_before = False
-    for m, staves, y in systems:
+    for number, (m, staves, y) in enumerate(systems):
         dry = len(staves) <= 4 and any(s.voice for s in staves)
         begins = before is None or dry != dry_before or any(s == before[1] for s, _ in doubles.get(before[0], [])) or any(
             t.role == "heading" and t.system == y for t in m.texts)
         told = begins or any(c.system == before[1] and c.key is not None for c in changes.get(before[0], []))
         cost = ANNOUNCED if told else CHANGE
         own = [s.key for s in staves if s.instrument in AS_WRITTEN and s.clef]
-        if _place(m, y) in omitted and own and 2 * sum(r == 0 for r in own) >= len(own):
+        if number in silent:
             seen = {k: BLANK if k and begins else 0.0 for k in states}  # a piece shows its key where it begins
         else:
-            seen = {k: TOGETHER * sum(_likely(r, k) for r in own) for k in states}
+            seen = {k: TOGETHER * sum(_likely(r, k, share) for r in own) for k in states}
         best = max(total, key=total.get)
         came = {k: k if total[k] >= total[best] - cost else best for k in states}
         total = {k: (total[k] if came[k] == k else total[best] - cost) + seen[k] for k in states}

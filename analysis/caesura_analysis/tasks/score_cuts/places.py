@@ -44,7 +44,7 @@ class Place:
     @property
     def certain(self) -> bool:
         """A number, an act or an entry of the table of contents always begins a section."""
-        return bool({"number", "act", "contents"} & self.kinds)
+        return any(e.kind in ("number", "act", "contents") and e.sure for e in self.events)
 
 
 def dry_around(heard: np.ndarray | None, t: float) -> tuple[float, float]:

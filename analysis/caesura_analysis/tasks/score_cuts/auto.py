@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from caesura_analysis.evaluation import metrics, reference
-from caesura_analysis.score import changes, doublebars, languages, music, pages, proofread, structure
+from caesura_analysis.score import changes, doublebars, languages, music, musicxml, pages, proofread, repeats, structure
 from caesura_analysis.tasks.audio_cuts import candidates, features
 from caesura_analysis.tasks.audio_cuts import train as audio_train
 from caesura_analysis.tasks.audio_cuts.ranker import Model
@@ -37,6 +37,24 @@ def read_score(pdf: str, report: Report, language: str = "it", works: list[dict[
     score.meters = events.new_meters(maps, score.bars, doubles, signs)
     known.add(score, works or [])
     return score
+
+
+def musicxml_of(pdf: str, out: Path, language: str = "it", report: Report = lambda share, message: None,
+                only: list[int] | None = None) -> Path:
+    """The score of a PDF as MusicXML, with its bars in the pages beside it. `only`: some pages (0-based), to try a passage."""
+    languages.use(language)
+    maps = music.map_pages(pdf, only if only is not None else list(range(pages.page_count(pdf))), notes="heads",
+                           progress=lambda done, total: report(0.95 * done / total, f"score page {done} of {total}"))
+    maps = events.from_the_music(maps)
+    doubles = doublebars.find(pdf, maps)
+    signs = changes.find(pdf, maps, doubles)
+    proofread.proofread(maps, doubles, signs)
+    front = structure.run(pdf)
+    cast = assemble.cast_of(events.read(maps, doubles, front))
+    root, where = musicxml.build(maps, doubles, signs, front["work"]["title"] or Path(pdf).stem.replace("_", " ").title(),
+                                 front["work"]["composer"], language, lambda label: assemble.singer_of(label, cast),
+                                 repeats.find(pdf, maps))
+    return musicxml.write(root, where, out)
 
 
 def listen(score: events.Score, files: list[dict[str, Any]], language: str, report: Callable[[float], None] = lambda share: None):

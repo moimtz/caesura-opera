@@ -147,11 +147,21 @@ def staves(pdf: str, page: int, dpi: int = 300) -> list[Staff]:
     # merge adjacent pixel rows into lines (a line is 1-3 px thick)
     groups = np.split(rows, np.flatnonzero(np.diff(rows) > 2) + 1) if len(rows) else []
     lines = [int(round(float(np.average(g, weights=row_fill[g])))) for g in groups]
+    thin_fill = either[:, margin:-margin].mean(axis=1)
+
+    def even(i: int) -> bool:
+        gaps = np.diff(lines[i:i + 5])
+        return len(gaps) == 4 and gaps.max() <= 1.5 * gaps.min() + 2 and gaps.min() >= 3
+
+    def thin(i: int) -> float:
+        """How much the five lines from i are as thin as staff lines (a beam along a line is thick)."""
+        return min(float(thin_fill[max(0, y - 1):y + 2].max()) for y in lines[i:i + 5])
     tops: list[tuple[int, int]] = []  # first and fifth line of each staff
     i = 0
     while i + 4 < len(lines):
-        gaps = np.diff(lines[i:i + 5])
-        if gaps.max() <= 1.5 * gaps.min() + 2 and gaps.min() >= 3:
+        if even(i):
+            if i + 5 < len(lines) and even(i + 1) and thin(i + 1) > thin(i) + 0.1:
+                i += 1  # the first of the five was a beam over the staff
             tops.append((lines[i], lines[i + 4]))
             i += 5
         else:
@@ -167,6 +177,25 @@ def staves(pdf: str, page: int, dpi: int = 300) -> list[Staff]:
         if span and span[1] - span[0] > width * 0.25:
             found.append(Staff(int(top * scale), int(bottom * scale), int(span[0] * scale), int(span[1] * scale)))
     return found
+
+
+def exact(s: Staff, dark: np.ndarray) -> Staff:
+    """The staff with its first and fifth lines where they are on the page at full size: they are found at half size, where a
+    pixel is two, and a small staff has only five or six pixels from a line to a space."""
+    sp = s.spacing
+    reach = max(3, int(0.35 * sp))
+    left, right = s.left + (s.right - s.left) // 10, s.right - (s.right - s.left) // 10
+    found = []
+    for k in (0, 4):
+        y = int(round(s.top + k * sp))
+        ys = np.arange(max(0, y - reach), min(dark.shape[0], y + reach + 1))
+        fill = dark[ys, left:right].mean(axis=1)
+        line = fill >= 0.5 * fill.max()
+        if fill.max() < 0.3 or not line.any():
+            return s
+        found.append(float(np.average(ys[line], weights=fill[line])))
+    top, bottom = int(round(found[0])), int(round(found[1]))
+    return Staff(top, bottom, s.left, s.right) if abs((bottom - top) / 4 - sp) < 0.15 * sp else s
 
 
 def _hidden_staves(row_fill: np.ndarray, known: list[tuple[int, int]]) -> list[tuple[int, int]]:
