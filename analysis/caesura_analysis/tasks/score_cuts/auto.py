@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from caesura_analysis.evaluation import metrics, reference
-from caesura_analysis.score import changes, doublebars, music, pages, structure
+from caesura_analysis.score import changes, doublebars, languages, music, pages, structure
 from caesura_analysis.tasks.audio_cuts import candidates, features
 from caesura_analysis.tasks.audio_cuts import train as audio_train
 from caesura_analysis.tasks.audio_cuts.ranker import Model
-from caesura_analysis.tasks.score_cuts import assemble, chooser, dry, ending, events, follow, places, shown
+from caesura_analysis.tasks.score_cuts import assemble, chooser, dry, ending, events, follow, known, places, shown, voice, words
 
 Report = Callable[[float, str], None]
 
@@ -21,36 +22,53 @@ def model_path() -> Path:
     return audio_train.model_path().with_name("score_cuts.pkl")
 
 
-def read_score(pdf: str, report: Report) -> events.Score:
+def read_score(pdf: str, report: Report, language: str = "it", works: list[dict[str, Any]] | None = None) -> events.Score:
+    """What the score says. `works`: what a catalogue knows of the opera, if anything."""
+    languages.use(language)
     chosen = list(range(pages.page_count(pdf)))
     maps = music.map_pages(pdf, chosen, notes="heads",
                            progress=lambda done, total: report(0.95 * done / total, f"score page {done} of {total}"))
     report(0.96, "reading the index")
     doubles = doublebars.find(pdf, maps)
     score = events.read(maps, doubles, structure.run(pdf))
-    score.announced = {(page, c.system, c.x) for page, own in changes.find(pdf, maps, doubles).items() for c in own if c.courtesy}
+    signs = changes.find(pdf, maps, doubles)
+    score.announced = {(page, c.system, c.x) for page, own in signs.items() for c in own if c.courtesy}
+    score.meters = events.new_meters(maps, score.bars, doubles, signs)
+    known.add(score, works or [])
     return score
 
 
-def follow_on(score: events.Score, frames: features.Frames, heard=None) -> tuple[follow.Walk, int]:
-    """The walk of the recording on the score, at the pitch that fits best (an old tuning, a speed change)."""
+def listen(score: events.Score, files: list[dict[str, Any]], language: str, report: Callable[[float], None] = lambda share: None):
+    """What the sung words say of the place in the score; nothing without the recogniser, or if it fails."""
+    if not voice.available() or not score.sung:
+        return None
+    try:
+        return words.evidence(score.sung, voice.hear(files, [(0.0, sum(float(f["duration"]) for f in files))], language, report=report))
+    except (OSError, RuntimeError, ValueError) as e:  # its model could not be fetched, or it does not know the language
+        print(f"without the words: {e}", file=sys.stderr)
+        return None
+
+
+def follow_on(score: events.Score, frames: features.Frames, heard=None, said=None) -> tuple[follow.Walk, int]:
+    """The walk of the recording on the score, at the pitch that fits best (an old tuning, a speed change). `heard`: how much it
+    sounds like a dry recitative; `said`: where the words are."""
     rows = follow.score_rows(score.bars)
     entries = score.entries * follow.COLUMNS
     dry_rows = score.secco.repeat(follow.COLUMNS) if heard is not None else None
-    best, shift = follow.walk(rows, follow.audio_rows(frames), entries, dry_rows=dry_rows, dry_heard=heard), 0
+    best, shift = follow.walk(rows, follow.audio_rows(frames), entries, dry_rows=dry_rows, dry_heard=heard, words=said), 0
     if best.likeness.mean() < 0.4:  # it does not sound like the score: perhaps a semitone away
         for other in (-1, 1):
-            tried = follow.walk(rows, follow.audio_rows(frames, other), entries, dry_rows=dry_rows, dry_heard=heard)
+            tried = follow.walk(rows, follow.audio_rows(frames, other), entries, dry_rows=dry_rows, dry_heard=heard, words=said)
             if tried.likeness.mean() > 1.1 * best.likeness.mean():
                 best, shift = tried, other
     return best, shift
 
 
-def look(score: events.Score, files: list[dict[str, Any]], ear: object = None):
+def look(score: events.Score, files: list[dict[str, Any]], ear: object = None, said=None):
     """The recording on the score: (walk, shift, places, what is known of them, their points of the sound, the sound)."""
     frames = features.compute(files)
     heard = dry.hear(ear, frames)
-    walk, shift = follow_on(score, frames, heard)
+    walk, shift = follow_on(score, frames, heard, said)
     found, table = places.find(score, walk, frames, shift, heard)
     return walk, shift, found, table, places.pairs(found, table, candidates.find(frames), heard), frames
 
@@ -72,13 +90,16 @@ def show(inputs: dict[str, Any], report: Report) -> dict[str, Any]:
     """Only where the recording is in the score at each moment, without cutting anything."""
     report(0.0, "listening")
     frames = features.compute(inputs["files"])
-    score = read_score(inputs["score"]["path"], lambda share, message: report(0.08 + 0.8 * share, message))
+    language = inputs.get("language") or "it"
+    score = read_score(inputs["score"]["path"], lambda share, message: report(0.05 + 0.55 * share, message), language,
+                       inputs.get("catalogue"))
     if not score.bars:
         raise ValueError("the score has no pages of music that can be read")
+    said = listen(score, inputs["files"], language, lambda share: report(0.6 + 0.3 * share, "listening to the words"))
     report(0.9, "following the score")
     path = model_path()
     heard = dry.hear(chooser.Chooser.load(path).ear, frames) if path.exists() else None
-    walk, _ = follow_on(score, frames, heard)
+    walk, _ = follow_on(score, frames, heard, said)
     return {"bars": shown.bars(score, walk)}
 
 
@@ -94,14 +115,16 @@ def auto(inputs: dict[str, Any], report: Report) -> dict[str, Any]:
         raise FileNotFoundError("the app has not learnt to cut with a score yet: run  python -m caesura_analysis train-score  "
                                 "with operas cut by hand")
     model = chooser.Chooser.load(path)
-    score = read_score(pdf, lambda share, message: report(0.08 + 0.8 * share, message))
+    language = inputs.get("language") or "it"
+    score = read_score(pdf, lambda share, message: report(0.05 + 0.55 * share, message), language, inputs.get("catalogue"))
     if not score.bars:
         raise ValueError("the score has no pages of music that can be read")
+    said = listen(score, files, language, lambda share: report(0.6 + 0.3 * share, "listening to the words"))
     report(0.9, "following the score")
-    walk, shift, found, table, near, frames = look(score, files, model.ear)
+    walk, shift, found, table, near, frames = look(score, files, model.ear, said)
     report(0.97, "choosing")
     cuts = exact(model.cuts(found, table, near), frames)
-    result = assemble.sections(score, walk, cuts, frames.duration, inputs.get("language") or "it")
+    result = assemble.sections(score, walk, cuts, frames.duration, language)
     return {**result, "used_score": True, "likeness": round(float(walk.likeness.mean()), 3), "shift": shift,
             "bars": shown.bars(score, walk)}
 
@@ -131,7 +154,7 @@ def ear_of(refs: list[dict[str, Any]]):
 
 def example(ref: dict[str, Any], score: events.Score, others: list[dict[str, Any]]) -> chooser.Example:
     """An opera as an example. Its recitatives are heard with what the others teach, as in an opera never heard."""
-    _, _, found, table, near, _ = look(score, ref["files"], ear_of(others) if others else None)
+    _, _, found, table, near, _ = look(score, ref["files"], ear_of(others) if others else None, listen(score, ref["files"], ref.get("language", "it")))
     return chooser.Example(found, table, near, reference.cuts(ref))
 
 

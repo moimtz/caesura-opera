@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:caesura_opera/core/genres.dart';
+import 'package:caesura_opera/core/languages.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A file of shared/data, searched upwards from the current folder.
@@ -20,5 +21,10 @@ void main() {
   test('kGenres is equal to shared/data/genres.json', () {
     final genres = (sharedData('genres.json')['genres'] as List).cast<Map<String, dynamic>>();
     expect([for (final g in kGenres) {'id': g.id, 'active': g.active}], genres);
+  });
+
+  test('the sung languages are those of shared/data/languages.json', () {
+    final table = sharedData('languages.json')..removeWhere((k, _) => k.startsWith('_'));
+    expect(kSungLanguages, {for (final e in table.entries) e.key: (e.value as Map)['name']});
   });
 }

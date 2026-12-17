@@ -17,6 +17,8 @@ APART = 5.0  # seconds: no section is shorter
 EXACT = 0.75  # seconds: a point of the sound this close to the cut made by hand is the right one
 PLAYED = PLACE_NAMES.index("played")
 TIME_COLUMNS = [*range(len(PLACE_NAMES), len(NAMES)), *(NAMES.index(x) for x in ABOUT_TIME)]
+METER = 0.6  # a double barline with another time signature: a new section more often than not, whatever was learnt
+SPARSE = 180.0  # seconds: an opera has at least a section for each stretch like this
 MANY_ENTRIES = 20  # with a table of contents this full, the score has little to add to it
 
 
@@ -49,16 +51,20 @@ class Chooser:
         if not found:
             return []
         sure = self.where.predict_proba(table)[:, 1]
+        sure = np.array([max(s, METER) if p.new_meter else s for p, s in zip(found, sure)])
         votes = sum(m.predict_proba(near.features[:, TIME_COLUMNS])[:, 1] for m in self.when) / len(self.when)
         listed = sum("contents" in p.kinds for p in found) >= MANY_ENTRIES
         chosen: list[Cut] = []
         order = sorted(range(len(found)), key=lambda k: (not found[k].certain, -sure[k]))
+        # the choosers learnt from operas in numbers; in one that goes on without them nothing looks so sure, and the best places
+        # are taken anyway until the sections have a usual length
+        enough = max(p.time for p in found) / SPARSE
         for k in order:
             p = found[k]
             if table[k][PLAYED] < 1.5:  # its bars take no time: the recording leaves it out
                 continue
             least = max(self.threshold, 0.55) if listed else self.threshold
-            if not p.certain and sure[k] < least:
+            if not p.certain and sure[k] < least and len(chosen) >= enough:
                 continue
             own = np.flatnonzero(near.place == k)
             best = own[int(np.argmax(votes[own]))] if len(own) else None

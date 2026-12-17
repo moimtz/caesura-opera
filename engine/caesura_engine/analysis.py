@@ -95,16 +95,16 @@ def _stop(process: subprocess.Popen) -> None:
         process.kill()
 
 
-def analyse(project: dict[str, Any], job: Job, follow: bool = False) -> dict[str, Any]:
+def analyse(project: dict[str, Any], job: Job, follow: bool = False, works: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """The sections of a project's audio (and score), as the analysis gives them. With `follow`, only which bar sounds
-    at each moment."""
+    at each moment. `works`: what a catalogue knows of the opera (catalogue.py), if anything."""
     with tempfile.TemporaryDirectory(prefix="caesura-") as place:
         source, target = Path(place) / "in.json", Path(place) / "out.json"
         score = project["inputs"].get("score")
         source.write_text(json.dumps({
             "files": [{"path": a["path"], "duration": a["duration"]} for a in project["inputs"]["audio"]],
             "score": {"path": score["path"]} if score and score.get("format") == "pdf" else None,
-            "language": project["work"]["language"], "follow": follow}, ensure_ascii=False), encoding="utf-8")
+            "language": project["work"]["language"], "follow": follow, "catalogue": works or []}, ensure_ascii=False), encoding="utf-8")
         process = subprocess.Popen(command(source, target), cwd=folder(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    text=True, encoding="utf-8", errors="replace", **_IN_THE_BACKGROUND)
         over = threading.Event()

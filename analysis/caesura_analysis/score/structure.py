@@ -10,7 +10,7 @@ from typing import Any
 
 from PIL import Image
 
-from caesura_analysis.score import ocr, pages, toc
+from caesura_analysis.score import languages, ocr, pages, toc
 from caesura_analysis.score.toc import Entry, fold
 
 FRONT_PAGES = 40  # the table of contents is near the start (German and Italian editions)...
@@ -20,7 +20,7 @@ _CAST_STOP = re.compile(r"^(la scena|die handlung|the scene|l'azione|besetzung|s
 
 
 def _rows_of(pdf: str, page: int) -> tuple[list[toc.Row], int]:
-    ws = ocr.words(pdf, page)
+    ws = ocr.words(pdf, page, languages.page_codes(languages.sung()))
     width = Image.open(pages.render(pdf, page)).width
     return toc.reading_order(ws, width), width
 
@@ -34,7 +34,7 @@ def _toc_score(rows: list[toc.Row]) -> int:
             score += 2
         if re.search(r"\d{1,3}\W*$", t) and len(t) > 8:
             score += 1
-        if re.search(r"\b(atto|act|akt|register|indice|inhalt|table|contents)\b", t, re.IGNORECASE):
+        if re.search(r"\b(atto|acte?|akt|register|indice|inhalt|table|contents)\b", t, re.IGNORECASE):
             score += 3
     return score
 
@@ -114,7 +114,7 @@ def find_title(pdf: str, text: list[int]) -> dict[str, str]:
     """Title (the tallest words of the first text pages) and the composer as printed."""
     title, composer = "", ""
     for p in text[:4]:
-        ws = ocr.words(pdf, p)
+        ws = ocr.words(pdf, p, languages.page_codes(languages.sung()))
         if not ws:
             continue
         rows = toc._rows(ws)

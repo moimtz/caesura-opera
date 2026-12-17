@@ -1,0 +1,53 @@
+# Naming and tagging conventions: opera sung in English (also used for the languages without conventions of their own). Read by engine/caesura_engine/naming.
+# Placeholders: {roman} act number in Roman numerals; {title}, {composer}, {orchestra} from the work's tags.
+genre: opera
+language: en
+
+# Library tree: <composer>/<category_folder>/<work title>/<act folder>/<file>
+category_folder: Operas
+act_folder: "Act {roman}"
+
+tags:
+  genre: Classical
+  album: "{title} - {composer} ({orchestra})"
+  album_without_orchestra: "{title} - {composer}"
+
+# How each section kind ends its title: "<number>. <incipit> - <suffix>".
+#   label:      the word of the suffix (none: no suffix)
+#   title_only: the label is the whole title, without incipit ("Overture", "I. Preludio")
+#   singer:     true = name the singer ("Aria di Leporello", "Ballata del Duca");
+#               duet = name the two singers only when the work's option duet_characters is on
+#   option:     the suffix is written only when that work option is on (recitative_suffix)
+#   tempo:      the suffix is the section's tempo marking, when it has one (movements of an introduzione or finale)
+kinds:
+  overture:                {label: Overture, title_only: true}
+  prelude:                 {label: Prelude, title_only: true}
+  introduzione:            {label: Introduction}
+  scena:                   {}
+  recitativo:              {label: Recitative, option: recitative_suffix}
+  recitativo_accompagnato: {label: Accompanied recitative, option: recitative_suffix}
+  arioso:                  {label: Arioso, singer: true}
+  aria:                    {label: Aria, singer: true}
+  cavatina:                {label: Cavatina, singer: true}
+  cabaletta:               {label: Cabaletta, singer: true}
+  canzonetta:              {label: Song}
+  ballata:                 {label: Ballad, singer: true}
+  romanza:                 {label: Romance, singer: true}
+  duettino:                {label: Duettino, singer: duet}
+  duetto:                  {label: Duet, singer: duet}
+  terzetto:                {label: Trio}
+  quartetto:               {label: Quartet}
+  quintetto:               {label: Quintet}
+  sestetto:                {label: Sextet}
+  settetto:                {label: Septet}
+  coro:                    {label: Chorus}
+  duetto_con_coro:         {label: Duet with chorus}
+  aria_con_coro:           {label: Aria with chorus}
+  movement:                {tempo: true}
+  intermezzo:              {label: Intermezzo}
+  ballet:                  {label: Ballet}
+  other:                   {}
+
+# Words that join the singers of a duet, and the default possessive.
+singer_of: "of {name}"
+singers_join: " and "

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
@@ -50,7 +51,10 @@ def _singers(ids: Sequence[str], cast: Mapping[str, Character], conv: Convention
     people = [cast[i] for i in ids if i in cast]
     if not people:
         return ""
-    first = people[0].possessive or conv.singer_of.format(name=people[0].name)
+    name = people[0].name
+    vowel = unicodedata.normalize("NFKD", name[:1]).lower()[:1] in tuple("aeiouyhœ")
+    of = conv.singer_of_vowel if conv.singer_of_vowel and vowel else conv.singer_of
+    first = people[0].possessive or of.format(name=name)
     rest = [p.name for p in people[1:]]
     return conv.singers_join.join([first, *rest])
 

@@ -41,6 +41,7 @@ class ProjectView {
   int get revision => (json['revision'] as int?) ?? 0;
   String get title => (v(json['work']['title']) as String?) ?? '';
   String get composer => (v(json['work']['composer']) as String?) ?? '';
+  String get language => json['work']['language'] as String? ?? 'it'; // sung
   List<Map<String, dynamic>> get audio => (json['inputs']['audio'] as List).cast<Map<String, dynamic>>();
   List<Map<String, dynamic>> get cast => (json['cast'] as List).cast<Map<String, dynamic>>();
   Map<String, dynamic> get tags => ((json['tags'] as Map?) ?? const {}).cast<String, dynamic>();

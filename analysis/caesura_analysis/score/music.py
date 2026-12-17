@@ -10,9 +10,9 @@ import re
 from dataclasses import dataclass, field
 from statistics import median
 
-from caesura_analysis.score import ocr, pages
+from caesura_analysis.score import languages, ocr, pages
 from caesura_analysis.score.ocr import Word
-from caesura_analysis.score.toc import _ACT_WORDS, _NUMBER, fold, kind_of, roman
+from caesura_analysis.score.toc import _ACT_WORDS, _NUMBER, ACT_LINE, fold, kind_of, roman
 
 TEMPO_WORDS = {"allegro", "allegretto", "andante", "andantino", "adagio", "largo", "larghetto", "lento", "presto",
                "prestissimo", "moderato", "maestoso", "vivace", "vivo", "grave", "sostenuto", "mosso", "assai",
@@ -22,11 +22,6 @@ DIRECTIONS = {"sempre", "staccato", "legato", "dolce", "dolciss", "cresc", "cres
               "espressione", "marcato", "tutti", "solo", "unis", "div", "smorz", "morendo", "pp", "ppp", "p", "mf", "f",
               "ff", "fff", "sf", "sfz", "fp", "a", "tempo", "col", "canto", "voce", "brillante", "string", "piu",
               "più", "meno", "poco", "molto"}
-ITALIAN = {"il", "la", "le", "lo", "gli", "di", "che", "e", "è", "non", "mi", "ti", "si", "per", "un", "una", "del",
-           "della", "mio", "mia", "me", "te", "ah", "o", "ch'", "chi", "con", "al", "alla", "ma", "se", "ho", "ha",
-           "sono", "son", "qui", "qua", "già", "più", "cor", "core", "amor"}
-GERMAN = {"der", "die", "das", "und", "ich", "nicht", "mein", "dein", "ist", "zu", "ein", "eine", "mir", "dir",
-          "mich", "dich", "wie", "was", "so", "nur", "du", "er", "sie", "wir", "ihr", "auf", "mit", "von"}
 
 
 INSTRUMENTAL = ("overture", "prelude")
@@ -63,12 +58,7 @@ def join_syllables(text: str) -> str:
 
 
 def language(text: str) -> str:
-    words = re.findall(r"[a-zàèéìòù']+", text.lower())
-    it = sum(w in ITALIAN for w in words)
-    de = sum(w in GERMAN for w in words)
-    if it == de:
-        return "?"
-    return "it" if it > de else "de"
+    return languages.of(text) or "?"
 
 
 def _looks_sung(row: list[Word]) -> bool:
@@ -81,10 +71,10 @@ def _looks_sung(row: list[Word]) -> bool:
     if first and first[0].strip(".,:;") in TEMPO_WORDS:
         return False
     joined = join_syllables(text).lower()
-    words = re.findall(r"[a-zàèéìòùäöüß']{2,}", joined)
-    known = sum(w in ITALIAN or w in GERMAN for w in words)
+    words = [w for w in languages.words(joined) if len(w) >= 2]
+    known = languages.known(words)
     hyphens = len(re.findall(r"\w\s*-\s*\w", text))
-    vowels = sum(1 for w in words if re.search(r"[aeiouàèéìòù]", w))
+    vowels = sum(any(c in languages.VOWELS for c in w) for w in words)
     if not words or vowels / len(words) < 0.8 or (known == 0 and hyphens == 0) or len(words) < 2:
         return False
     tokens = [re.sub(r"[^\wàèéìòù']", "", w.text.lower()) for w in row]
@@ -126,16 +116,18 @@ MAP_VERSION = 1  # raise when layout, symbols or header change what they find
 
 def _map_file(pdf: str, page: int, notes: bool | str):
     level = "notes" if notes is True else notes or "plain"
-    return pages.cache_dir() / pages.file_key(pdf) / "maps" / f"v{MAP_VERSION}-{level}-{page:04d}.pkl"
+    tongue = "" if languages.sung() == "it" else f"-{languages.sung()}"  # another language gives another reading
+    return pages.cache_dir() / pages.file_key(pdf) / "maps" / f"v{MAP_VERSION}-{level}{tongue}-{page:04d}.pkl"
 
 
-def _map_page(job: tuple[str, int, bool | str]):
+def _map_page(job: tuple[str, int, bool | str, str]):
     """The map of a page, kept on disk: a full score takes minutes."""
     import pickle
 
     from caesura_analysis.score import layout
 
-    pdf, page, notes = job
+    pdf, page, notes, tongue = job
+    languages.use(tongue)
     kept = _map_file(pdf, page, notes)
     if kept.exists():
         return pickle.loads(kept.read_bytes())
@@ -157,11 +149,11 @@ def map_pages(pdf: str, chosen: list[int], notes: bool | str = False, workers: i
         os.environ.setdefault(name, "1")
     maps = []
     if all(_map_file(pdf, p, notes).exists() for p in chosen):  # read before: no need of processes
-        maps = [_map_page((pdf, p, notes)) for p in chosen]
+        maps = [_map_page((pdf, p, notes, languages.sung())) for p in chosen]
         layout.in_order(maps)
         return maps
     with ProcessPoolExecutor(workers or max(1, (os.cpu_count() or 2) - 1)) as pool:
-        jobs = [(pdf, p, notes) for p in chosen]
+        jobs = [(pdf, p, notes, languages.sung()) for p in chosen]
         for done, found in enumerate(pool.map(_map_page, jobs, chunksize=1 if notes else 4), 1):
             maps.append(found)
             if progress:
@@ -196,7 +188,7 @@ def events(readings: list[PageReading]) -> list[Event]:
     for r in readings:
         for y, text in r.headings:
             low = fold(text)
-            if re.match(r"^(atto|act|akt)\b", low):
+            if ACT_LINE.match(low):
                 out.append(Event(r.page, y, "act", text))
             elif _NUMBER.match(text) or _number_of(text):
                 out.append(Event(r.page, y, "number", text))
@@ -287,7 +279,7 @@ def structure(readings: list[PageReading], language_wanted: str = "it") -> list[
     first_music = next((r.page for r in readings if r.staves), 0)
     # a table of contents has headings too, but no staves; an act may have a title page of its own
     readings = [r if r.staves else PageReading(r.page, headings=[h for h in r.headings if r.page > first_music and
-                                                                 re.match(r"^(atto|act|akt)\b", fold(h[1]))])
+                                                                 ACT_LINE.match(fold(h[1]))])
                 for r in readings]
     out: list[dict] = []
     act, number, number_kind = 1, None, None

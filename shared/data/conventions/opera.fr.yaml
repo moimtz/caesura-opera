@@ -1,0 +1,54 @@
+# Naming and tagging conventions: opera sung in French. Read by engine/caesura_engine/naming.
+# Placeholders: {roman} act number in Roman numerals; {title}, {composer}, {orchestra} from the work's tags.
+genre: opera
+language: fr
+
+# Library tree: <composer>/<category_folder>/<work title>/<act folder>/<file>
+category_folder: Operas
+act_folder: "Acte {roman}"
+
+tags:
+  genre: Classical
+  album: "{title} - {composer} ({orchestra})"
+  album_without_orchestra: "{title} - {composer}"
+
+# How each section kind ends its title: "<number>. <incipit> - <suffix>".
+#   label:      the word of the suffix (none: no suffix)
+#   title_only: the label is the whole title, without incipit ("Overture", "I. Preludio")
+#   singer:     true = name the singer ("Aria di Leporello", "Ballata del Duca");
+#               duet = name the two singers only when the work's option duet_characters is on
+#   option:     the suffix is written only when that work option is on (recitative_suffix)
+#   tempo:      the suffix is the section's tempo marking, when it has one (movements of an introduzione or finale)
+kinds:
+  overture:                {label: Ouverture, title_only: true}
+  prelude:                 {label: Prélude, title_only: true}
+  introduzione:            {label: Introduction}
+  scena:                   {}
+  recitativo:              {label: Récitatif, option: recitative_suffix}
+  recitativo_accompagnato: {label: Récitatif accompagné, option: recitative_suffix}
+  arioso:                  {label: Arioso, singer: true}
+  aria:                    {label: Air, singer: true}
+  cavatina:                {label: Cavatine, singer: true}
+  cabaletta:               {label: Cabalette, singer: true}
+  canzonetta:              {label: Chanson}
+  ballata:                 {label: Ballade, singer: true}
+  romanza:                 {label: Romance, singer: true}
+  duettino:                {label: Duettino, singer: duet}
+  duetto:                  {label: Duo, singer: duet}
+  terzetto:                {label: Trio}
+  quartetto:               {label: Quatuor}
+  quintetto:               {label: Quintette}
+  sestetto:                {label: Sextuor}
+  settetto:                {label: Septuor}
+  coro:                    {label: Chœur}
+  duetto_con_coro:         {label: Duo avec chœur}
+  aria_con_coro:           {label: Air avec chœur}
+  movement:                {tempo: true}
+  intermezzo:              {label: "Entr'acte"}
+  ballet:                  {label: Ballet}
+  other:                   {}
+
+# Words that join the singers of a duet, and the default possessive.
+singer_of: "de {name}"
+singers_join: " et "
+singer_of_vowel: "d'{name}"  # before a vowel: "Air d'Orphée"

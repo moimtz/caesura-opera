@@ -7,7 +7,8 @@
     adaptive [references...]       audio cuts as if the user had confirmed the first 30 % of each opera
     cuts <reference>               audio cuts proposed for a reference's audio (JSON on stdout)
     crossval-score, train-score [references...] --scores <folder>   automatic cuts with the full score: measured leaving
-                                   one opera out, or trained and kept. The scores are <folder>/<reference name>.pdf
+                                   one opera out, or trained and kept. The scores are <folder>/<reference name>.pdf;
+                                   <reference name>.catalogue, beside the reference, is the answer of the catalogue
     auto --input <in.json> --output <out.json>   automatic cuts and names, as the app asks for them; tells its progress
     pages <score.pdf> [--pages 84,85]   pictures of pages for the app: {"count", "files"} as JSON
     template <reference> <audio...> [--out labels.txt]   the sections of a recording already cut, found in another one
@@ -155,7 +156,9 @@ def _score_model(args: argparse.Namespace) -> None:
     scores = []
     for path, ref in zip(paths, refs):
         print(f"reading {ref['title']}...", flush=True)
-        scores.append(auto.read_score(str(args.scores / f"{path.stem}.pdf"), lambda share, message: None))
+        known = path.with_suffix(".catalogue")  # what MusicBrainz says of it, if it was kept
+        works = json.loads(known.read_text(encoding="utf-8")) if known.exists() else []
+        scores.append(auto.read_score(str(args.scores / f"{path.stem}.pdf"), lambda share, message: None, ref.get("language", "it"), works))
     if args.command == "crossval-score":
         for row in auto.crossval(refs, scores):
             print(f"{row['opera'][:24]:<24} true {row['true_cuts']:>3}  proposed {row['proposed_cuts']:>3}  precision "

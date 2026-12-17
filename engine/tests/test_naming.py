@@ -94,7 +94,20 @@ def test_unknown_kind_is_an_error():
 
 def test_missing_conventions():
     with pytest.raises(FileNotFoundError):
-        load("opera", "xx")
+        load("cantata", "it")
+
+
+def test_a_language_without_conventions_takes_the_english_ones():
+    assert load("opera", "fi").act_folder == "Act {roman}"
+
+
+@pytest.mark.parametrize("language, kind, singer, expected", [
+    ("fr", "aria", "Orphée", "I. Mot - Air d'Orphée"), ("fr", "aria", "Sophie", "I. Mot - Air de Sophie"),
+    ("de", "aria", "Sarastro", "I. Mot - Arie von Sarastro"), ("es", "terzetto", "Ana", "I. Mot - Terceto"),
+    ("en", "coro", "Ann", "I. Mot - Chorus")])
+def test_titles_in_other_languages(language, kind, singer, expected):
+    cast = {"x": Character("x", singer)}
+    assert title(SectionInfo(kind, "I", "Mot", None, ["x"]), cast, NamingOptions(), load("opera", language)) == expected
 
 
 @pytest.mark.parametrize(

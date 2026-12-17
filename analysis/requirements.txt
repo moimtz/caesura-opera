@@ -9,3 +9,5 @@ mutagen>=1.47
 scikit-learn>=1.5
 pymupdf>=1.24
 pillow>=10
+scipy>=1.13
+faster-whisper>=1.2  # hears the sung words, on this computer; its model (about 150 MB) is fetched the first time

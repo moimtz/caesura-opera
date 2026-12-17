@@ -20,7 +20,10 @@ _NUMBER = re.compile(r"^\s*[NK][o0O]?\s*[^\w\s]?\s*([0-9IiLl!|]{1,3})(?:\s*([abc
 _ACT = re.compile(r"\b(ATTO|ACT|AKT|ACTE|ACTO|AUFZUG)\b\s*([A-Z]+|\d+)?", re.IGNORECASE)
 _ACT_WORDS = {"primo": 1, "secondo": 2, "terzo": 3, "quarto": 4, "quinto": 5, "i": 1, "ii": 2, "iii": 3, "iv": 4,
               "v": 5, "1": 1, "2": 2, "3": 3, "4": 4, "erster": 1, "zweiter": 2, "dritter": 3, "first": 1, "second": 2,
-              "third": 3, "premier": 1, "deuxieme": 2, "troisieme": 3}
+              "third": 3, "fourth": 4, "vierter": 4, "quatrieme": 4, "cinquieme": 5, "premier": 1, "deuxieme": 2, "troisieme": 3}
+_ORDINAL = "|".join(w for w in _ACT_WORDS if len(w) > 3)
+ACT_LINE = re.compile(rf"^((atto|acte?|akt|aufzug|acto)\b|({_ORDINAL})\s+(atto|acte?|akt|aufzug|acto)\b)")  # "ATTO PRIMO", "Zweiter Akt"
+ACT_WORD = re.compile(rf"\b({_ORDINAL}|[ivx]+|\d)\b")
 _STOP = re.compile(r"^(ANHANG|APPENDIX|APPENDICE)\b", re.IGNORECASE)
 _TEMPO = re.compile(r"^\(?\s*([A-Za-zÀ-ÿ°º'’\. ]+?)\s*[,\)]")
 _TEMPO_WORDS = {"all°": "Allegro", "allº": "Allegro", "all.": "Allegro", "allo": "Allegro", "andte": "Andante",
@@ -34,25 +37,25 @@ KINDS = [
     ("duetto con coro", "duetto_con_coro"),
     ("aria con coro", "aria_con_coro"),
     ("duettino", "duettino"),
-    ("duetto|duett", "duetto"),
-    ("terzetto|terzett", "terzetto"),
-    ("quartetto|quartett", "quartetto"),
-    ("quintetto|quintett", "quintetto"),
-    ("sestetto|sextett", "sestetto"),
-    ("settetto", "settetto"),
-    ("canzonetta|canzone", "canzonetta"),
+    ("duetto|duett|^duo\\b|duet\\b", "duetto"),
+    ("terzetto|terzett|^trio\\b", "terzetto"),
+    ("quartetto|quartett|quatuor|quartet\\b", "quartetto"),
+    ("quintetto|quintett|quintuor|quintet\\b", "quintetto"),
+    ("sestetto|sextett|sextuor|sextet\\b", "sestetto"),
+    ("settetto|septett|septuor|septet\\b", "settetto"),
+    ("canzonetta|canzon[ea]|chanson|couplets|lied\\b|song\\b", "canzonetta"),
     ("cavatina|cavatine", "cavatina"),
     ("cabaletta", "cabaletta"),
-    ("romanza|romanze", "romanza"),
+    ("romanza|romanze|romance", "romanza"),
     ("ballata|ballade", "ballata"),
     ("arioso", "arioso"),
-    ("aria|arie", "aria"),
-    ("coro|chor|choeur", "coro"),
+    ("aria|arie|^air\\b|^ariette", "aria"),
+    ("coro|chor|ch(oe|œ)ur", "coro"),
     ("introduzione|introduction|introduktion", "introduzione"),
     ("finale", "finale"),
     ("ouvertur|overtur|sinfonia", "overture"),
     ("preludio|prelude|vorspiel", "prelude"),
-    ("intermezzo", "intermezzo"),
+    ("intermezzo|entr.?acte|interlude|zwischenspiel", "intermezzo"),
     ("scena|scene", "scena"),
 ]
 _SINGER = re.compile(r"\b(?:di|des|der|of)\s+(.+)$", re.IGNORECASE)

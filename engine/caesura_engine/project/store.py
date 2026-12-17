@@ -27,6 +27,7 @@ from caesura_engine.project.container import InvalidProject
 PROJECT_EXT = ".csra"
 PROJECT_ENTRY = "project.json"
 MAP_ENTRY = "score_map.json"
+CATALOGUE_ENTRY = "catalogue.json"
 
 
 class RevisionConflict(RuntimeError):
@@ -103,6 +104,17 @@ def save_score_map(path: Path, score_map: dict[str, Any]) -> None:
     path = convert(project_path(path))
     with container.opened(path, write=True) as db:
         container.put(db, MAP_ENTRY, _packed(score_map))
+
+
+def read_catalogue(path: Path) -> dict[str, Any] | None:
+    """What a catalogue says of the work (caesura_engine/catalogue.py): {"title", "composer", "works": [...]}."""
+    found = container.entries(project_path(path), CATALOGUE_ENTRY)
+    return json.loads(found[CATALOGUE_ENTRY].decode("utf-8")) if found else None
+
+
+def save_catalogue(path: Path, catalogue: dict[str, Any]) -> None:
+    with container.opened(convert(project_path(path)), write=True) as db:
+        container.put(db, CATALOGUE_ENTRY, json.dumps(catalogue, ensure_ascii=False).encode())
 
 
 def _packed(score_map: dict[str, Any]) -> bytes:

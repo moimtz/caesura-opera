@@ -36,8 +36,10 @@ names of people) and the usual export destination.
    under the box, and Tab takes them too. The project is one file, `<title>.csra`, next to the audio (click its
    name at the bottom to keep it elsewhere), with the recording, the score and the cover inside: it can be moved to another
    computer alone. **Open project** opens a `.csra`.
+   Choose the language it is **sung in**: the score is read and the sections are named in it (it can be changed later, in Tags).
    With a **full score** (PDF), the app reads it and follows the recording on it by itself: 10 to 20 minutes the first
-   time that a score is read, about a minute after that. The rest can be used meanwhile.
+   time that a score is read, about a minute after that. It also looks the opera up in
+   MusicBrainz (sending only its title and composer) and listens to the words, about six minutes for each hour of music. The rest can be used meanwhile.
    Click the cover to choose another one. The album and the track numbers are made later by themselves.
 2. **Manual cuts** makes one section of the whole work; then cut it while listening. The audio is navigated as in
    Audacity:

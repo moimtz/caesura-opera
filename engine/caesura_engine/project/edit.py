@@ -190,7 +190,9 @@ def set_section_fields(project: dict[str, Any], section: str, fields: dict[str, 
 
 def set_work(project: dict[str, Any], fields: dict[str, Any]) -> None:
     for key, v in fields.items():
-        if key in WORK_FIELDS:
+        if key == "language":
+            project["work"]["language"] = str(v)
+        elif key in WORK_FIELDS:
             project["work"][key] = _manual(v)
         elif key in TAG_FIELDS:
             tags = project.setdefault("tags", {})

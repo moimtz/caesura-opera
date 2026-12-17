@@ -33,6 +33,7 @@ class Conventions:
     kinds: dict[str, KindRule]
     singer_of: str = "di {name}"
     singers_join: str = " e "
+    singer_of_vowel: str | None = None  # before a vowel, where it changes ("d'{name}")
     extra: dict[str, Any] = field(default_factory=dict)
 
     def kind(self, kind: str) -> KindRule:
@@ -43,7 +44,7 @@ class Conventions:
 
 
 def parse(data: dict[str, Any]) -> Conventions:
-    known = {"genre", "language", "category_folder", "act_folder", "tags", "kinds", "singer_of", "singers_join"}
+    known = {"genre", "language", "category_folder", "act_folder", "tags", "kinds", "singer_of", "singers_join", "singer_of_vowel"}
     return Conventions(
         genre=data["genre"],
         language=data["language"],
@@ -53,13 +54,17 @@ def parse(data: dict[str, Any]) -> Conventions:
         kinds={k: KindRule(**(v or {})) for k, v in data["kinds"].items()},
         singer_of=data.get("singer_of", "di {name}"),
         singers_join=data.get("singers_join", " e "),
+        singer_of_vowel=data.get("singer_of_vowel"),
         extra={k: v for k, v in data.items() if k not in known},
     )
 
 
 @lru_cache(maxsize=None)
 def load(genre: str, language: str, folder: Path = CONVENTIONS_DIR) -> Conventions:
+    """The conventions of a language; those in English for one that has none of its own."""
     path = folder / f"{genre}.{language}.yaml"
+    if not path.exists():
+        path = folder / f"{genre}.en.yaml"
     if not path.exists():
         raise FileNotFoundError(f"no conventions for {genre} in {language!r}: {path.name}")
     return parse(yaml.safe_load(path.read_text(encoding="utf-8")))

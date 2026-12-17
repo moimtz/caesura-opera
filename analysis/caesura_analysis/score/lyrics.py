@@ -11,12 +11,9 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from caesura_analysis.score import ocr, pages
+from caesura_analysis.score import languages, ocr, pages
 from caesura_analysis.score.ocr import Word
 
-# one and two letter words and syllables that open or close a line in Italian
-SHORT = {"a", "e", "è", "o", "ah", "oh", "eh", "ei", "io", "tu", "sì", "si", "no", "nò", "ne", "nè", "né", "ma", "se", "la",
-         "le", "lo", "il", "un", "mi", "ti", "ci", "vi", "di", "da", "in", "al", "su", "ho", "ha", "chi", "che", "per", "qui"}
 HEIGHT = 40  # pixels of a small letter's line given to the OCR, whatever the size of the print
 
 
@@ -139,12 +136,12 @@ def sung_words(words: list[Word]) -> list[Word]:
             inside = False
 
     def noise(w: Word) -> bool:
-        letters = re.sub(r"[^A-Za-zÀ-ÿ]", "", w.text)
+        letters = "".join(c for c in w.text if c.isalpha())
         if not letters:
             return not re.fullmatch(r"[-–—_.]+", w.text)
-        return len(letters) <= 2 and letters.lower() not in SHORT and (w.conf < 60 or not re.search("[aeiouàèéìòù]", letters.lower()))
+        return len(letters) <= 2 and not languages.is_short(letters) and (w.conf < 60 or not any(c in languages.VOWELS for c in letters.lower()))
 
-    while kept and (noise(kept[0]) or not re.search(r"[A-Za-zÀ-ÿ]", kept[0].text) and len(kept) > 1 and noise(kept[1])):
+    while kept and (noise(kept[0]) or not any(c.isalpha() for c in kept[0].text) and len(kept) > 1 and noise(kept[1])):
         kept.pop(0)
     while kept and noise(kept[-1]):
         kept.pop()

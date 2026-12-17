@@ -283,6 +283,17 @@ void main() {
     expect((c.position, c.playing), (130, false));
   });
 
+  testWidgets('the language of an opera is chosen among its tags', (tester) async {
+    final engine = await pumpOpera(tester);
+    await tester.tap(find.text('Tags'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('work-language-it')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Français').last);
+    await tester.pumpAndSettle();
+    expect(engine.ops.last, {'op': 'set_work', 'fields': {'language': 'fr'}});
+  });
+
   testWidgets('the suggested title is already written; emptied or reset, it is built again', (tester) async {
     final engine = await pumpOpera(tester);
     final box = find.descendant(of: find.byKey(const ValueKey('title-s1')), matching: find.byType(TextField));

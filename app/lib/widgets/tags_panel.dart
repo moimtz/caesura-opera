@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../core/app_state.dart';
 import '../core/engine.dart';
 import '../core/i18n.dart';
+import '../core/languages.dart';
 import '../core/opera_controller.dart';
 import '../core/project.dart';
 import '../core/theme.dart';
@@ -103,6 +104,21 @@ class _TagsPanelState extends State<TagsPanel> {
         suggestion: _form(p.composer),
         complete: complete('people'),
         onCommit: (x) => c.setWork({'composer': x}),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: DropdownButtonFormField<String>(
+          key: ValueKey('work-language-${p.language}'),
+          initialValue: p.language,
+          isExpanded: true,
+          decoration: InputDecoration(labelText: tr('Sung in')),
+          style: TextStyle(fontSize: kFsBody, color: cs.onSurface),
+          items: [
+            for (final l in {...kSungLanguages, if (!kSungLanguages.containsKey(p.language)) p.language: p.language}.entries)
+              DropdownMenuItem(value: l.key, child: Text(l.value)),
+          ],
+          onChanged: (l) => l == null ? null : c.setWork({'language': l}),
+        ),
       ),
       CommitField(
         key: const ValueKey('tag-artist'),

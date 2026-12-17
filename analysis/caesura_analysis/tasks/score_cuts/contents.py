@@ -41,10 +41,11 @@ def page_offset(maps: list[PageMap]) -> int | None:
     return best if count >= 3 else None
 
 
-def likeness(words: str, line: str) -> float:
-    """How well the beginning of a section is in a line of sung text (letters only)."""
+def likeness(words: str, line: str, begin: int | None = None) -> float:
+    """How well the beginning of a section is in a line of sung text (letters only). `begin`: they start before that letter."""
     best = 0.0
-    for k in range(0, max(1, len(line) - min(len(words), 7) + 1)):
+    last = max(1, len(line) - min(len(words), 7) + 1)
+    for k in range(0, last if begin is None else max(1, min(last, begin))):
         piece = line[k:k + len(words)]
         share = len(piece) / len(words)
         if share < 0.4:

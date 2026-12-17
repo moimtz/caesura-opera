@@ -92,7 +92,7 @@ it); **409** when the revision is old.
 | `set_number` | `section`, `label` | Its number ('IV', 'Xb' or none); consecutive sections with the same label form one number |
 | `new_act` | `section` | This section and the next ones of its act start the next act |
 | `set_section` | `section`, `fields` | `kind`, `incipit`, `tempo_marking`, `title`, `characters` |
-| `set_work` | `fields` | `title`, `composer`; tags `album`, `artist`, `orchestra`, `genre` (empty = back to the suggestion); `naming`, `export` options |
+| `set_work` | `fields` | `title`, `composer`, `language` (the sung one); tags `album`, `artist`, `orchestra`, `genre` (empty = back to the suggestion); `naming`, `export` options |
 | `set_singers` | `section`, `names` | The singers by name; a new name joins the cast |
 | `set_cast` | `cast` | The whole cast in order: `[{name, possessive?, lrc_label?}]` (ids are made from the names) |
 
@@ -210,6 +210,12 @@ Corrects a bar, found by a point of its page: `{"op": ..., "page": 84, "x": 0.4,
 ### `GET /projects/<id>/score/pages/<n>.png`
 
 The picture of a page. The next ones are drawn at the same time, so that turning the page is immediate.
+
+### The catalogue
+
+Before it follows or cuts, the engine asks MusicBrainz for the parts of the opera (title and composer are all that is sent) and
+keeps the answer in the project. It asks again only if the title or the composer change. Without the network, or without the
+opera, everything goes on as before. `CAESURA_OFFLINE=1` forbids it.
 
 ### `POST /projects/<id>/follow`
 

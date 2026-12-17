@@ -74,8 +74,17 @@ and what the score says there (number, heading, tempo, key, who sings). Without 
 
 | Payload | Result |
 |---|---|
-| `{"files": [{"path": "...", "duration": 10822.3}], "score": {"path": "..."} \| null, "language": "it"}` | `{"acts": [{"index": 1, "numbers": [{"label": "IV", "heading": "N. 4. Aria", "sections": [{"kind": "aria", "incipit": "...", "tempo_marking": null, "singers": ["Leporello"], "start": 1690.2, "end": 2010.0, "confidence": 0.8, "page": 84, "system": 1}]}]}], "cast": ["Leporello"], "used_score": true, "bars": [[0.0, 23, 0.24, 0.12, 0.31, 0.50]]}` |
+| `{"files": [{"path": "...", "duration": 10822.3}], "score": {"path": "..."} \| null, "language": "it", "catalogue": [...]}` | `{"acts": [{"index": 1, "numbers": [{"label": "IV", "heading": "N. 4. Aria", "sections": [{"kind": "aria", "incipit": "...", "tempo_marking": null, "singers": ["Leporello"], "start": 1690.2, "end": 2010.0, "confidence": 0.8, "page": 84, "system": 1}]}]}], "cast": ["Leporello"], "used_score": true, "bars": [[0.0, 23, 0.24, 0.12, 0.31, 0.50]]}` |
 | the same with `"follow": true` | only `{"bars": [...]}`: the recording is followed, nothing is cut |
+
+`language`: the sung one; the score is read and its words heard in it (`shared/data/languages.json`, or any Tesseract code).
+
+`catalogue`: what MusicBrainz knows of the opera, asked by the engine, or nothing: `[{"id", "title", "parts": [{"act": 1, "number":
+"4", "kind": "Aria", "incipit": "Madamina, il catalogo è questo", "singers": ["Leporello"]}]}]`. The parts are sought in the sung
+text, in order. They stand in for the table of contents when the score has none, and tell how words and names are spelt.
+
+The words that are sung are heard with Whisper (`score_cuts/voice.py`) and sought in the text of the score, to correct the place
+that the harmony gives. Without it the harmony goes alone. About a tenth of the length of the recording, once for each one.
 
 `bars`: `[time, page, left, top, right, bottom]` of each bar, in order; pages from 1, sides as shares of the page. `time` is null in
 the bars that were not heard.

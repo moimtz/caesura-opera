@@ -19,9 +19,9 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from caesura_analysis.score import header, instruments, ocr, pages, symbols
+from caesura_analysis.score import header, instruments, languages, ocr, pages, symbols
 from caesura_analysis.score.ocr import Word
-from caesura_analysis.score.toc import _NUMBER, _rows, fold, kind_of
+from caesura_analysis.score.toc import _NUMBER, ACT_LINE, _rows, fold, kind_of
 
 TEMPO_WORDS = {"allegro", "allegretto", "andante", "andantino", "adagio", "largo", "larghetto", "lento", "presto",
                "prestissimo", "moderato", "maestoso", "vivace", "vivo", "grave", "sostenuto", "mosso", "assai",
@@ -32,11 +32,6 @@ EXPRESSIONS = {"sempre", "staccato", "legato", "dolce", "dolciss", "dolcissimo",
                "eleganza", "espress", "espressione", "marcato", "tutti", "solo", "soli", "unis", "div", "smorz",
                "morendo", "pp", "ppp", "p", "mf", "mp", "f", "ff", "fff", "sf", "sfz", "fp", "col", "canto", "voce",
                "brillante", "string", "stringendo", "a2", "1.", "2.", "ten", "tenuto", "perdendosi", "calando"}
-ITALIAN = {"il", "la", "le", "lo", "gli", "di", "che", "e", "è", "non", "mi", "ti", "si", "per", "un", "una", "del",
-           "della", "mio", "mia", "me", "te", "ah", "o", "ch'", "chi", "con", "al", "alla", "ma", "se", "ho", "ha",
-           "sono", "son", "qui", "qua", "già", "più", "cor", "core", "amor", "io", "tu", "voi", "noi", "ei", "lei"}
-GERMAN = {"der", "die", "das", "und", "ich", "nicht", "mein", "dein", "ist", "zu", "ein", "eine", "mir", "dir",
-          "mich", "dich", "wie", "was", "so", "nur", "du", "er", "sie", "wir", "ihr", "auf", "mit", "von", "den"}
 
 
 @dataclass
@@ -186,9 +181,7 @@ def _edges(staves: list[StaffMap]) -> list[int]:
 # ------------------------------------------------------------------------------------------------ text roles
 
 def language(text: str) -> str | None:
-    words = re.findall(r"[a-zàèéìòùäöüß']+", text.lower())
-    it, de = sum(w in ITALIAN for w in words), sum(w in GERMAN for w in words)
-    return None if it == de else ("it" if it > de else "de")
+    return languages.of(text)
 
 
 def _tokens(text: str) -> list[str]:
@@ -226,11 +219,11 @@ def _sung_look(text: str) -> bool:
     """Syllables of real words: common words of a language, or syllables joined by hyphens or dots."""
     if text.lstrip(" —–-|")[:1] in tuple("({["):
         return False
-    words = re.findall(r"[a-zàèéìòùäöüß']{2,}", text.lower())
+    words = [w for w in languages.words(text) if len(w) >= 2]
     if len(words) < 2:
         return False
-    vowels = sum(1 for w in words if re.search(r"[aeiouàèéìòùäöü]", w)) / len(words)
-    known = sum(w in ITALIAN or w in GERMAN for w in words)
+    vowels = sum(any(c in languages.VOWELS for c in w) for w in words) / len(words)
+    known = languages.known(words)
     joints = len(re.findall(r"\w\s*[-–.]\s*\w", text))
     return vowels >= 0.8 and (known or joints)
 
@@ -294,7 +287,7 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
                                                            for t in strokes)]
 
     pm = PageMap(page, w, h, dpi, staves=staves, systems=systems)
-    ws = words if words is not None else ocr.words(pdf, page, langs="ita+deu", psm=11)
+    ws = words if words is not None else ocr.words(pdf, page, langs=languages.page_codes(languages.sung()), psm=11)
     ws = [x for x in ws if x.conf > 25 and x.text.strip()]
     if not ws:
         return pm
@@ -369,7 +362,7 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
             if cy < h * 0.06 and re.fullmatch(r"\d{1,3}", text):
                 item.role = "page_number"
                 pm.number = text
-            elif _NUMBER.match(text) and kind_of(text[_NUMBER.match(text).end():]) or re.match(r"^(atto|act|akt)\b", fold(text)):
+            elif _NUMBER.match(text) and kind_of(text[_NUMBER.match(text).end():]) or ACT_LINE.match(fold(text)):
                 item.role = "heading"
             elif _is_tempo(text):
                 item.role = "tempo"
@@ -391,7 +384,7 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
             closer_to_next = nxt is not None and (nxt.top - cy) < (cy - s.bottom)
             if between_systems and closer_to_next:
                 item.zone, item.system, item.staff = "above_system", nxt.system, nxt.index
-                if _NUMBER.match(text) and kind_of(text[_NUMBER.match(text).end():]) or re.match(r"^(atto|act|akt)\b", fold(text)):
+                if _NUMBER.match(text) and kind_of(text[_NUMBER.match(text).end():]) or ACT_LINE.match(fold(text)):
                     item.role = "heading"
                 elif _is_tempo(text):
                     item.role = "tempo"
@@ -428,9 +421,6 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
     return pm
 
 
-ORIGINAL, OTHERS = "ita", "ita+deu"  # languages for the OCR: the sung line, and the lines under it
-
-
 def _read_bands(pdf: str, pm: PageMap, img: np.ndarray) -> None:
     """The sung text under each voice, read alone; it replaces what the whole page gave when it says more."""
     from caesura_analysis.score import lyrics
@@ -440,13 +430,13 @@ def _read_bands(pdf: str, pm: PageMap, img: np.ndarray) -> None:
             continue
         below = next((o.top for o in pm.staves if o.index == s.index + 1), None)
         lines = []
-        for ln in lyrics.read(pdf, pm.page, pm.dpi, img, s, below, (ORIGINAL, OTHERS)):
+        for ln in lyrics.read(pdf, pm.page, pm.dpi, img, s, below, languages.line_codes(languages.sung())):
             ln.words = lyrics.sung_words(ln.words)
             if not ln.words:
                 continue
             text = ln.text.strip()
             sure = median(w.conf for w in ln.words)
-            vowels = re.search(r"[aeiouàèéìòù]", text.lower())
+            vowels = any(c in languages.VOWELS for c in text.lower())
             if text.lstrip(" —–-|.")[:1] in tuple("({[") or _is_expression(text) or _is_tempo(text):
                 continue
             if vowels and (_sung_look(text) or sure >= 60 and sum(c.isalpha() for c in text) >= 2):

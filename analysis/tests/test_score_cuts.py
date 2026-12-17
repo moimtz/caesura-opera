@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from caesura_analysis.score.changes import Change
 from caesura_analysis.score.layout import PageMap, StaffMap, SystemMap, TextItem
 from caesura_analysis.score.pitches import Bar
 from caesura_analysis.tasks.audio_cuts import features
@@ -108,7 +109,7 @@ def _learnt():
     table = 2 + rng.random((300, len(places.PLACE_NAMES))).astype(np.float32)
     cut = rng.random(300) < 0.4
     table[:, places.PLACE_NAMES.index("forces")] = cut
-    found = [places.Place(100.0 * k + 50, 100.0 * k + 50, k, {"forces"} if c else {"key"}, []) for k, c in enumerate(cut)]
+    found = [places.Place(40.0 * k + 50, 40.0 * k + 50, k, {"forces"} if c else {"key"}, []) for k, c in enumerate(cut)]
     times = np.concatenate([[p.time + d for d in (-4, 0, 2, 6)] for p in found])
     owner = np.repeat(np.arange(300), 4)
     rows = np.zeros((1200, len(places.NAMES)), np.float32)
@@ -123,9 +124,9 @@ def test_the_choosers_learn_where_and_when(tmp_path):
     model = chooser.learn([chooser.Example(found, table, near, true)], ["test"])
     cuts = model.cuts(found, table, near)
     assert [c.time for c in cuts] == pytest.approx(true)
-    sure = places.Place(50000.0, 50000.0, 9, {"number"}, [])  # a number is a section though nothing was learnt of it
+    sure = places.Place(12100.0, 12100.0, 9, {"number"}, [])  # a number is a section though nothing was learnt of it
     more = model.cuts([*found, sure], np.vstack([table, np.full((1, table.shape[1]), 2, np.float32)]), near)
-    assert more[-1].time == 50000.0
+    assert more[-1].time == 12100.0
     model.save(tmp_path / "m.pkl")
     assert len(chooser.Chooser.load(tmp_path / "m.pkl").cuts(found, table, near)) == len(cuts)
 
@@ -153,7 +154,7 @@ def test_sections_get_their_names():
 
 @pytest.mark.parametrize("printed, written", [("All°assai", "Allegro assai"), ("And'emaestoso", "Andante maestoso"),
                                               ("Allegro con brio ♩ = 120", "Allegro con brio"), ("Tempo di Menuetto", "Tempo di minuetto"),
-                                              ("Molto all'", "Molto all'"), ("", None), ("Andante sostenuto j", "Andante sostenuto"), ("Vivace jd", "Vivace")])
+                                              ("Molto all'", "Molto all'"), ("", None), ("Andante sostenuto j", "Andante sostenuto"), ("Vivace jd", "Vivace"), ("D", None)])
 def test_tempos_as_titles_write_them(printed, written):
     assert assemble.tidy_tempo(printed) == written
 
@@ -162,3 +163,40 @@ def test_labels_stand_for_characters():
     cast = ["Don Giovanni", "Donna Anna", "Leporello", "Rigoletto"]
     assert [assemble.singer_of(x, cast) for x in ("R.", "Rig.", "LEPORELLO", "D. ANNA", "D.G.", "Viol.", None)] == \
         ["Rigoletto", "Rigoletto", "Leporello", "Donna Anna", "Don Giovanni", None, None]
+
+
+@pytest.mark.parametrize("read, written", [
+    ("(O mio bab - bino ca - ro,", "O mio bab bino ca ro"), ("Povero Buo.......so! ah", "Povero Buo so!"),
+    ("— Fi - ren - ze è come un albero fio|rito", "Fi ren ze è come un albero fio"), ("Sola, sola in bujo loco", "Sola, sola in bujo loco"),
+    ("Avete torto!.. È fine", "Avete torto!")])
+def test_the_first_words_lose_what_is_not_sung(read, written):
+    assert assemble.clean_incipit(read) == written
+
+
+def test_a_name_read_badly_is_not_another_character():
+    labels = ["SCHICCHI"] * 9 + ["SIMONE"] * 6 + ["SCHICCH"] * 3 + ["SCHICCRI"] * 2 + ["NELLA"] * 4 + ["GHERARDO"] * 3 + ["GHER"] * 5
+    score = events.Score([], [], [events.Sung(0, "x", label, "it") for label in labels], np.array([0]), np.zeros(0), np.zeros(0))
+    assert assemble.cast_of(score) == ["Schicchi", "Simone", "Gher", "Nella"]
+
+
+def test_a_double_barline_with_a_new_meter_begins_a_section():
+    maps = [_page(0), _page(1), _page(2)]
+    maps[2].staves[0].time = "3/4"
+    doubles = {0: [(0, 550)], 1: [(0, 300), (0, 1048)]}
+    signs = {1: [Change(0, 300, 340, "6/8")]}
+    score = events.read(maps, doubles)
+    found = events.new_meters(maps, score.bars, doubles, signs)
+    assert sorted((score.bars[k].page, score.bars[k].x0) for k in found) == [(1, 300), (2, score.bars[8].x0)]  # not the one of page 1
+
+
+def test_without_numbers_the_best_places_are_taken():
+    """Nothing is sure for the chooser, yet an opera of ten minutes is not one section."""
+    found, table, near, true = _learnt()
+    model = chooser.learn([chooser.Example(found, table, near, true)], ["test"])
+    quiet = [k for k, p in enumerate(found) if p.kinds == {"key"}][:40]  # places that are no cut for what was learnt
+    few = [places.Place(60.0 * i + 60, 60.0 * i + 60, i, {"key"}, []) for i in range(len(quiet))]
+    none = places.Pairs(np.array([0.0]), np.array([-1]), np.zeros((1, len(places.NAMES)), np.float32))
+    cuts = model.cuts(few, table[quiet], none)
+    assert len(cuts) == pytest.approx(40 * 60 / chooser.SPARSE, abs=1)
+    few[5].new_meter = True
+    assert few[5] in [c.place for c in model.cuts(few, table[quiet], none)]

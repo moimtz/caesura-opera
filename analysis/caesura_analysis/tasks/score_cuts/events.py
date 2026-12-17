@@ -9,15 +9,15 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from caesura_analysis.score import music
+from caesura_analysis.score.changes import Change
 from caesura_analysis.score.layout import PageMap
 from caesura_analysis.score.pitches import Bar
 from caesura_analysis.score.pitches import bars as bars_of
-from caesura_analysis.score.toc import _ACT_WORDS, fold, kind_of, roman
+from caesura_analysis.score.toc import _ACT_WORDS, ACT_LINE, ACT_WORD, fold, kind_of, roman
 from caesura_analysis.tasks.score_cuts import contents
 
 KINDS = ("act", "number", "contents", "heading", "double", "tempo", "scene", "key", "forces", "voice")
 _SCENE = re.compile(r"^(scena|scene|auftritt)\s+(prima|ultima|[ivxlu]+|\d+)\b", re.IGNORECASE)
-_ACT = re.compile(r"^(atto|act|akt)\b")
 
 
 @dataclass
@@ -38,6 +38,7 @@ class Sung:
     singer: str | None
     language: str
     words: int = 0
+    last: int = 0  # the bar where the line ends
 
 
 @dataclass
@@ -51,6 +52,8 @@ class Score:
     cast: list[str] = field(default_factory=list)  # as the score lists it, if it does
     sheets: dict[int, tuple[int, int, dict[int, tuple[int, int]]]] = field(default_factory=dict)
     # ^ of each page: its width, its height, and the top and bottom of its systems
+    parts: list[dict] = field(default_factory=list)  # as a catalogue lists them (score_cuts/known.py)
+    meters: set[int] = field(default_factory=set)  # bars that begin, after a double barline, with a new time signature
     announced: set[tuple[int, int, int]] = field(default_factory=set)
     # ^ page, system and x of the courtesy signs (score/changes.py): what follows that barline is not a bar
 
@@ -110,7 +113,7 @@ def read(maps: list[PageMap], doubles: dict[int, list[tuple[int, int]]] | None =
                 if at is None:
                     continue
                 low = fold(t.text)
-                if _ACT.match(low):
+                if ACT_LINE.match(low):
                     events.append(Event(at, "act", t.text))
                 elif music._number_of(t.text):
                     numbers.append((at, t.text, kind_of(t.text[music._number_of(t.text).end():])))
@@ -130,7 +133,8 @@ def read(maps: list[PageMap], doubles: dict[int, list[tuple[int, int]]] | None =
                 at = bar_at(m.page, s.system, t.box[0])
                 text = music.join_syllables(t.text)
                 if at is not None and sum(c.isalpha() for c in text) >= 3:
-                    sung.append(Sung(at, text, s.label, music.language(text), len(text.split())))
+                    end = bar_at(m.page, s.system, t.box[2])
+                    sung.append(Sung(at, text, s.label, music.language(text), len(text.split()), max(at, end or at)))
         for sy in m.systems:
             ss = [m.staves[i] for i in sy.staves]
             voices = sum(s.voice for s in ss)
@@ -163,7 +167,7 @@ def read(maps: list[PageMap], doubles: dict[int, list[tuple[int, int]]] | None =
                 events.append(Event(at, "double"))
     sung.sort(key=lambda s: s.bar)
     if structure:
-        _add_contents(events, contents.locate(structure, maps, sung, bars))
+        _add_contents(events, contents.locate(structure, maps, sung, bars), sung)
     last = -100
     for s in sung:
         if s.bar - last > 6:
@@ -171,7 +175,7 @@ def read(maps: list[PageMap], doubles: dict[int, list[tuple[int, int]]] | None =
         last = max(last, s.bar)
     act = 1
     for e in sorted((e for e in events if e.kind == "act" and e.value is None), key=lambda e: e.bar):
-        word = re.search(r"(primo|secondo|terzo|quarto|quinto|erster|zweiter|dritter|vierter|[ivx]+|\d)\b", fold(e.text)[4:])
+        word = ACT_WORD.search(fold(e.text))
         act = _ACT_WORDS.get(word.group(1), act + 1) if word else act + 1
         e.value = str(act)
     events.sort(key=lambda e: e.bar)
@@ -183,9 +187,31 @@ def read(maps: list[PageMap], doubles: dict[int, list[tuple[int, int]]] | None =
                  {m.page: (m.width, m.height, {y.index: (y.top, y.bottom) for y in m.systems}) for m in maps if m.staves})
 
 
-def _add_contents(events: list[Event], entries: list[contents.Entry]) -> None:
+def new_meters(maps: list[PageMap], bars: list[Bar], doubles: dict[int, list[tuple[int, int]]],
+               changes: dict[int, list[Change]]) -> set[int]:
+    """The bars where a double barline comes with a time signature, inside a system or at the start of the next one."""
+    own: dict[tuple[int, int], list[int]] = {}
+    for k, b in enumerate(bars):
+        own.setdefault((b.page, b.system), []).append(k)
+    printed = {(m.page, y.index): any(m.staves[i].time for i in y.staves) for m in maps for y in m.systems}
+    found = set()
+    for page, lines in doubles.items():
+        for system, x in lines:
+            here = own.get((page, system), [])
+            after = next((k for k in here if bars[k].x0 >= x - 20), here[-1] + 1 if here else len(bars))
+            if after >= len(bars):
+                continue
+            told = any(c.time and c.system == system and abs(c.x - x) <= 20 for c in changes.get(page, []))
+            next_line = (bars[after].page, bars[after].system)
+            if told or next_line != (page, system) and printed.get(next_line):
+                found.add(after)
+    return found
+
+
+def _add_contents(events: list[Event], entries: list[contents.Entry], sung: list[Sung]) -> None:
     """The sections of the table of contents as events. Their words may come after an introduction of the orchestra, so each
-    one begins where the score last changed before them. A number whose heading could not be read is taken from here."""
+    one begins where the score last changed before them, but never before something else that is sung: nobody sings in an
+    introduction. A number whose heading could not be read is taken from here."""
     solid = sorted({e.bar for e in events if e.kind in ("double", "forces", "tempo", "number", "heading", "act")})
     read_numbers = {e.value for e in events if e.kind == "number"}
     before, label, act = -1, None, 1
@@ -193,7 +219,8 @@ def _add_contents(events: list[Event], entries: list[contents.Entry]) -> None:
     for entry in entries:
         # a recitative is sung at once; an aria may wait for its introduction
         back = 3 if entry.kind.startswith("recitativo") else 40
-        earlier = [b for b in solid if max(before, entry.bar - back - 1) < b <= entry.bar + 1]
+        ended = max((min(s.last, entry.bar - 1) for s in sung if entry.bar - back <= s.bar < entry.bar), default=-1)
+        earlier = [b for b in solid if max(before, entry.bar - back - 1, ended - 1) < b <= entry.bar + 1]
         at = earlier[-1] if earlier else entry.bar
         events.append(Event(at, "contents", entry.incipit, entry.number, entry.kind, entry))
         if entry.number and entry.number != label and entry.number not in read_numbers:

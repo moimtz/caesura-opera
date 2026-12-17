@@ -39,6 +39,7 @@ class Place:
     bar: int
     kinds: set[str]
     events: list[Event]
+    new_meter: bool = False  # a double barline with another time signature
 
     @property
     def certain(self) -> bool:
@@ -102,7 +103,7 @@ def find(score: Score, w: follow.Walk, frames: Frames, shift: int = 0,
             float(np.max(np.diff(w.rows[max(0, s - 6):s + 7]), initial=0) > 2 * follow.COLUMNS),
             float(number_kind in ("introduzione", "finale", "scena")), min(600.0, t - last_number),
             *dry_around(heard, t), min(60.0, float(starts[min(count - 1, main.bar + 8)] - t))])
-        out.append(Place(t, close, main.bar, kinds, g))
+        out.append(Place(t, close, main.bar, kinds, g, any(e.bar in score.meters for e in g)))
     return out, np.array(table, np.float32).reshape(len(out), len(PLACE_NAMES))
 
 

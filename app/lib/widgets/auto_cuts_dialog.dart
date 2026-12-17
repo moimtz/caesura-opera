@@ -28,6 +28,8 @@ String analysisStep(String message) {
     'listening' => tr('Listening to the recording...'),
     'following the score' => tr('Following the recording on the score...'),
     'choosing' => tr('Choosing the cuts...'),
+    'looking up the opera' => tr('Looking up the opera...'),
+    'listening to the words' => tr('Listening to the words...'),
     _ => message,
   };
 }

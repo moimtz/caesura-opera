@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../core/app_state.dart';
 import '../core/engine.dart';
 import '../core/i18n.dart';
+import '../core/languages.dart';
 import '../core/pick.dart';
 import '../core/project.dart';
 import '../core/theme.dart';
@@ -34,6 +35,7 @@ class _NewProjectDialogState extends State<_NewProjectDialog> {
   List<String> _audio = [];
   double? _duration;
   String? _cover, _score, _parent;
+  String _language = 'it';
   bool _coverChosen = false; // chosen by hand: the audio's cover no longer replaces it
   bool _reading = false;
   String? _error;
@@ -162,6 +164,20 @@ class _NewProjectDialogState extends State<_NewProjectDialog> {
                 fileRow(tr('Audio'), audioText, _pickAudio),
                 fileRow(tr('Score'), _score == null ? null : _nameOf(_score!), _pickScore,
                     clear: () => setState(() => _score = null)),
+                Row(children: [
+                  SizedBox(width: 90, child: Text(tr('Sung in'), style: const TextStyle(fontSize: kFsBody))),
+                  SizedBox(
+                    width: 200,
+                    child: DropdownButtonFormField<String>(
+                      key: const ValueKey('np-language'),
+                      initialValue: _language,
+                      isExpanded: true,
+                      style: TextStyle(fontSize: kFsBody, color: cs.onSurface),
+                      items: [for (final l in kSungLanguages.entries) DropdownMenuItem(value: l.key, child: Text(l.value))],
+                      onChanged: (l) => setState(() => _language = l ?? _language),
+                    ),
+                  ),
+                ]),
                 const Divider(height: 16),
                 Row(children: [
                   Text(tr('Tags'), style: TextStyle(fontSize: kFsSection, fontWeight: FontWeight.w600, color: cs.primary)),
@@ -208,7 +224,7 @@ class _NewProjectDialogState extends State<_NewProjectDialog> {
                       'path': _file,
                       'audio': _audio,
                       'genre': 'opera',
-                      'language': 'it',
+                      'language': _language,
                       if (_title.text.trim().isNotEmpty) 'title': _title.text.trim(),
                       if (_composer.text.trim().isNotEmpty) 'composer': _composer.text.trim(),
                       if (_artist.text.trim().isNotEmpty) 'artist': _artist.text.trim(),

@@ -8,7 +8,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from caesura_engine import analysis
+from caesura_engine import analysis, catalogue
 from caesura_engine.api import create_app
 from tests.test_api import client, edit, opened, sections, wavs  # noqa: F401 (fixtures)
 
@@ -94,6 +94,21 @@ def test_automatic_cuts_fill_the_project(client, opened, monkeypatch, tmp_path):
     assert _wait(client, job)["result"] == {"bars": 2}
     assert sections(client.get(f"/projects/{pid}").json()) == cuts  # following touches no cut
     edit(client, pid, op="merge_next", section="s2")
+
+
+def test_the_catalogue_is_asked_once_and_given_to_the_analysis(client, opened, monkeypatch, tmp_path):
+    pid, _ = opened
+    _program(monkeypatch, tmp_path, GOOD.replace('"cast": ["Leporello"', '"cast": [asked["catalogue"][0]["title"], "Leporello"'))
+    asked = []
+    monkeypatch.setattr(catalogue, "look_up", lambda title, composer: asked.append((title, composer)) or [{"id": "1", "title": "Known", "parts": []}])
+    for _ in range(2):
+        assert _wait(client, client.post(f"/projects/{pid}/auto", json={"replace": True}).json()["job"])["status"] == "done"
+    assert asked == [("Don Giovanni", "MOZART, Wolfgang Amadeus")]
+    assert client.get(f"/projects/{pid}").json()["cast"][0]["name"] == "Known"
+    edit(client, pid, op="set_work", fields={"title": "Tosca", "language": "fr"})
+    assert client.get(f"/projects/{pid}").json()["work"]["language"] == "fr"
+    _wait(client, client.post(f"/projects/{pid}/auto", json={"replace": True}).json()["job"])
+    assert asked[-1][0] == "Tosca"
 
 
 def test_a_project_without_a_score(client, opened):

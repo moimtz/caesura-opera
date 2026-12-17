@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 
-from caesura_engine import __version__, analysis
+from caesura_engine import __version__, analysis, catalogue
 from caesura_engine.api.jobs import Jobs
 from caesura_engine.audio import ToolMissing, playable, tool, total_duration
 from caesura_engine.export import ExportError, make_plan, run, suggested_tags
@@ -23,10 +23,11 @@ from caesura_engine.naming.people import complete, scan_index
 from caesura_engine.naming.people import proposal
 from caesura_engine.project import (
     EditError, InvalidProject, RevisionConflict, acts_from_labels, apply, cache_root, convert, cover_file, create, load,
-    project_path, read_cover, read_labels, read_score_map, save, save_score_map, set_cover,
+    project_path, read_cover, read_labels, read_catalogue, read_score_map, save, save_catalogue, save_score_map, set_cover,
 )
 from caesura_engine.pauses import settle
 from caesura_engine.project import bars as score_bars
+from caesura_engine.project.store import plain
 from caesura_engine.views import ZOOMS, overview, tile
 
 DEFAULT_PORT = 8780
@@ -334,6 +335,19 @@ def create_app() -> FastAPI:
         if under_way(*kinds):
             raise _error(409, "busy", "there is an analysis under way already")
 
+    def known_of(pid: str, project: dict[str, Any], job) -> list[dict[str, Any]]:
+        """What the catalogue says of the opera, asked once and kept in the project; nothing if it cannot be asked now."""
+        title, composer = (str(plain(project["work"][k]) or "") for k in ("title", "composer"))
+        kept = read_catalogue(path_of(pid))
+        if kept is None or (kept["title"], kept["composer"]) != (title, composer):
+            job.message = "looking up the opera"
+            works = catalogue.look_up(title, composer)
+            if works is None:
+                return []
+            kept = {"title": title, "composer": composer, "works": works}
+            save_catalogue(path_of(pid), kept)
+        return kept["works"]
+
     @app.post("/projects/{pid}/follow", status_code=202)
     def follow(pid: str) -> dict[str, Any]:
         """Finds which bar of the score sounds at each moment, without touching the cuts (a job)."""
@@ -342,7 +356,7 @@ def create_app() -> FastAPI:
         not_busy("auto", "follow")
 
         def work(job) -> dict[str, Any]:
-            result = analysis.analyse(project, job, follow=True)
+            result = analysis.analyse(project, job, follow=True, works=known_of(pid, project, job))
             found = analysis.score_map(project, result, read_score_map(path_of(pid)))
             if found:
                 save_score_map(path_of(pid), found)
@@ -371,7 +385,7 @@ def create_app() -> FastAPI:
         def work(job) -> dict[str, Any]:
             while any(j.status in ("queued", "running") for j in before):
                 time.sleep(0.1)
-            result = analysis.analyse(project, job)
+            result = analysis.analyse(project, job, works=known_of(pid, project, job))
             current = read(pid)  # its names and tags may have changed meanwhile
             analysis.put_result(current, result)
             saved = write(pid, current, current["revision"], analysis.score_map(project, result, read_score_map(path_of(pid))))

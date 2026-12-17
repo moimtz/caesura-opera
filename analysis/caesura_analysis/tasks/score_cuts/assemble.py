@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from difflib import SequenceMatcher
 from typing import Any
 
 from caesura_analysis.score.toc import fold
-from caesura_analysis.tasks.score_cuts import follow
+from caesura_analysis.tasks.score_cuts import follow, known
 from caesura_analysis.tasks.score_cuts.chooser import Cut
 from caesura_analysis.tasks.score_cuts.events import Event, Score
 from caesura_analysis.tasks.score_cuts.join import bar_times
@@ -19,15 +20,32 @@ NOT_NAMES = re.compile(r"^(tutti|soli|solo|coro|cori|chor|banda|interna|scena|sc
 
 
 def cast_of(score: Score) -> list[str]:
-    """The characters: the score's own list, or the labels printed in full at least twice ("RIGOLETTO" -> "Rigoletto")."""
+    """The characters: the score's own list, or the labels printed in full at least twice ("RIGOLETTO" -> "Rigoletto"). A
+    name much like a more frequent one is the same, read badly ("Schiccri" -> "Schicchi")."""
     if score.cast:
         return list(score.cast)
+    listed = known.cast(score.parts)
+    if len(listed) >= 3:
+        return listed
     found: Counter[str] = Counter()
     for s in score.sung:
         for word in _names(s.singer):
             if len(word) >= 4 and word.isupper():
                 found[word] += 1
-    return [w.title() for w, n in found.most_common() if n >= 2 and not NOT_NAMES.match(w)]
+    names: list[str] = []
+    for w, n in found.most_common():
+        if n >= 2 and not NOT_NAMES.match(w) and not any(_same_name(w, other) for other in names):
+            names.append(w)
+    return [w.title() for w in names]
+
+
+def _same_name(a: str, b: str) -> bool:
+    """Whether two labels are one name: its beginning, or a letter or two read badly."""
+    a, b = fold(a), fold(b)
+    short, long = sorted((a, b), key=len)
+    if len(short) >= 4 and long.startswith(short):
+        return True
+    return SequenceMatcher(None, a, b, autojunk=False).ratio() >= (0.75 if a[0] == b[0] else 0.85)
 
 
 def _names(label: str | None) -> list[str]:
@@ -51,7 +69,11 @@ def singer_of(label: str | None, cast: list[str]) -> str | None:
 
 def clean_incipit(text: str, words: int = 8) -> str:
     """The first phrase, as a title begins: up to its stop, or a few words."""
-    text = re.sub(r"^[^A-Za-zÀ-ÿ]+", "", text).strip()
+    text = re.sub(r"[()\[\]{}<>|/\\_=*+~^\"“”„«»•·]", " ", text)  # nothing that is sung
+    text = re.sub(r"\s*[-–—]+(?=\s|$)|(?<=\s)[-–—]+", " ", text)  # what joined two syllables
+    text = re.sub(r"\.{2,}(?=\s*[a-zà-ÿ])", " ", text)  # the dots of a held syllable
+    text = re.sub(r"([!?.,;:])(?:\s*[.,;:])+", r"\1", text)
+    text = re.sub(r"^[^A-Za-zÀ-ÿ]+", "", re.sub(r"\s+", " ", text)).strip()
     text = re.sub(r"\s+([,.;:!?])", r"\1", text)
     text = re.sub(r"([,;])(?=[A-Za-zÀ-ÿ0])", r"\1 ", text)
     text = re.sub(r"(?<= )0(?= )", "o", text)
@@ -77,7 +99,7 @@ def tidy_tempo(text: str | None) -> str | None:
     words = text.split()
     while len(words) > 1 and len(words[-1]) <= 2:  # what was left of the metronome: "Andante sostenuto j"
         words.pop()
-    return " ".join(words).capitalize() or None
+    return " ".join(words).capitalize() if words and len(words[0]) > 2 else None
 
 
 def sections(score: Score, w: follow.Walk, cuts: list[Cut], duration: float, language: str = "it") -> dict[str, Any]:
@@ -110,7 +132,7 @@ def sections(score: Score, w: follow.Walk, cuts: list[Cut], duration: float, lan
         kind = _kind(entry.kind if entry else None, title.section_kind if title else None, dry, new_number, number_kind)
         lines = [s for s in score.sung if bar - 1 <= s.bar < max(until, bar + 1)]
         sung = [s for s in lines if s.language in (language, "?") and s.words >= 2] or lines
-        words = clean_incipit(entry.incipit if entry and entry.incipit else sung[0].text if sung else "")
+        words = clean_incipit(known.spelt(entry.incipit if entry and entry.incipit else sung[0].text if sung else "", score.parts))
         singers = Counter(filter(None, (singer_of(s.singer, cast) for s in lines)))
         named = entry.singers if entry and entry.singers else [singers.most_common(1)[0][0]] if singers else []
         section = {

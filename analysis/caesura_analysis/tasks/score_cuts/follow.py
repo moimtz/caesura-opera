@@ -63,9 +63,10 @@ def audio_rows(frames: Frames, shift: int = 0) -> np.ndarray:
 
 def walk(score: np.ndarray, audio: np.ndarray, entries: np.ndarray, reach: int = 6, hurry: float = 0.03,
          jump: float = 8.0, dry_rows: np.ndarray | None = None, dry_heard: np.ndarray | None = None,
-         ear: float = EAR) -> Walk:
+         ear: float = EAR, words: dict[int, list[tuple[int, int, float]]] | None = None) -> Walk:
     """The best walk. `dry_rows`: which rows are dry recitative in the score; `dry_heard`: how much each step sounds like
-    one (score_cuts/dry.py); `ear`: how much that counts beside the harmony. `entries`: rows where a jump may land (starts of systems)."""
+    one (score_cuts/dry.py); `ear`: how much that counts beside the harmony. `entries`: rows where a jump may land (starts of systems).
+    `words`: at some steps, the rows where what is being sung is written, and how much it counts (score_cuts/words.py)."""
     rows, steps = len(score), len(audio)
     expected = rows / max(1, steps)
     # usual for random pairs: so that a place that sounds like nothing in particular earns nothing
@@ -89,6 +90,10 @@ def walk(score: np.ndarray, audio: np.ndarray, entries: np.ndarray, reach: int =
         gain = likeness[t, lo:hi] if likeness is not None else score[lo:hi] @ audio[t]
         if side is not None:
             gain = gain + ear * (dry_heard[t] - 0.5) * side[lo:hi]
+        for first, last, worth in (words or {}).get(t, ()):
+            if last > lo and first < hi:
+                gain = gain.copy()
+                gain[max(0, first - lo):last - lo] += worth
         here = total[lo:hi]
         best = here - (0.0 if silent[t] else cost[0])
         move = np.zeros(hi - lo, np.int8)
