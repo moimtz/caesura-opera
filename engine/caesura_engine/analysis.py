@@ -197,6 +197,8 @@ def put_result(project: dict[str, Any], result: dict[str, Any]) -> None:
                     "incipit": value(s["incipit"], "score_ocr" if s["incipit"] else "default", 0.6 if s["incipit"] else None),
                     "start": value(s["start"], cut_source, sure), "end": value(s["end"], cut_source, sure),
                     "title": value(None, "default")}
+                if s.get("why"):
+                    section["start"]["why"] = [{"rule": w["rule"], "share": w["share"]} for w in s["why"]]
                 if s.get("tempo_marking"):
                     section["tempo_marking"] = value(s["tempo_marking"], "score_ocr", 0.6)
                 if s.get("singers"):

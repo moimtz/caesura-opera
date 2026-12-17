@@ -17,6 +17,15 @@ const kKindLabels = {
   'intermezzo': 'Intermezzo', 'ballet': 'Ballet', 'other': 'Other',
 };
 
+/// Why the app cuts at a place (the rules of the analysis, score_cuts/reasons.py).
+const kCutRules = {
+  'act': 'an act begins', 'number': 'printed number', 'contents': 'in the table of contents',
+  'double_meter': 'double barline with a new time signature', 'double': 'double barline', 'heading': 'printed title',
+  'scene': 'new scene', 'to_secco': 'a dry recitative begins', 'from_secco': 'a dry recitative ends', 'tempo': 'new tempo',
+  'key': 'new key', 'dry_changes': 'the sound changes between recitative and orchestra', 'applause': 'applause ends',
+  'pause': 'there is a pause', 'phrase_goes_on': 'someone is singing across it', 'just_begun': 'very near the place before',
+};
+
 /// The fields of the selected section, under the audio: its final name on top, the fields that build it,
 /// and the actions on it.
 class SectionFields extends StatelessWidget {
@@ -49,6 +58,13 @@ class SectionFields extends StatelessWidget {
           style: TextStyle(fontSize: kFsSection, fontWeight: FontWeight.w600, color: cs.primary)),
       Text('${tr('Track')} ${name?['track'] ?? '-'}  ·  ${(name?['path'] as String?) ?? ''}',
           maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: kFsTiny, color: cs.onSurfaceVariant)),
+      if (s.why.isNotEmpty)
+        Tooltip(
+          message: tr('How often a place like this was a cut in the operas the app learnt from'),
+          child: Text(
+              '${tr('Cut here because')}: ${[for (final (rule, share) in s.why) '${tr(kCutRules[rule] ?? rule)} (${(share * 100).round()} %)'].join(' · ')}',
+              key: const ValueKey('cut-why'), style: TextStyle(fontSize: kFsTiny, color: cs.onSurfaceVariant)),
+        ),
       for (final w in warnings)
         Padding(
           padding: const EdgeInsets.only(top: 2),

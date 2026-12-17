@@ -14,7 +14,8 @@
     template <reference> <audio...> [--out labels.txt]   the sections of a recording already cut, found in another one
                                    (several files are one after the other); Audacity labels, to import in the app
     structure <score.pdf> [--reference <ref.json>]   the structure read from a full score (and how it matches)
-    map <score.pdf> [--pages 1-12,84]                how the app reads the pages: data/analysis/<score>/report.html
+    map <score.pdf> [--pages 1-12,84] [--whole]      how the app reads the pages, what its rules correct and where they would
+                                   cut: data/analysis/<score>/report.html
 """
 
 from __future__ import annotations
@@ -56,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
     mp = sub.add_parser("map")
     mp.add_argument("pdf", type=Path)
     mp.add_argument("--pages", default="1-12", help="1-based pages: 1-12,84,90-92")
+    mp.add_argument("--whole", action="store_true", help="read all the pages, so that the rules see what comes before; show the chosen ones")
+    mp.add_argument("--language", default="it", help="the sung one")
     cu = sub.add_parser("cuts")
     cu.add_argument("reference", type=Path)
     args = parser.parse_args(argv)
@@ -102,14 +105,21 @@ def main(argv: list[str] | None = None) -> int:
 
         print(json.dumps(audio_cuts({"files": reference.load(args.reference)["files"]}), indent=1))
     elif args.command == "map":
-        from caesura_analysis.score import music, report
+        from caesura_analysis.score import languages, music, pages, report
+
+        languages.use(args.language)
 
         chosen: list[int] = []
         for part in args.pages.split(","):
             a, _, b = part.partition("-")
             chosen += list(range(int(a) - 1, int(b or a)))
-        maps = music.map_pages(str(args.pdf), chosen, notes=True)
-        print(report.write(str(args.pdf), maps, args.pdf.stem))
+        pdf = str(args.pdf)
+        if args.whole:
+            whole = music.map_pages(pdf, list(range(pages.page_count(pdf))), notes="heads")
+            chosen_maps = [m for m in whole if m.page in set(chosen)]
+            print(report.write(pdf, chosen_maps, args.pdf.stem, whole=whole))
+        else:
+            print(report.write(pdf, music.map_pages(pdf, chosen, notes=True), args.pdf.stem))
     elif args.command == "structure":
         from caesura_analysis.score import structure
         from caesura_analysis.evaluation.structure import compare

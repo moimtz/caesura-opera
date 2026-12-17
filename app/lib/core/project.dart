@@ -23,6 +23,10 @@ class SectionRef {
   String? get tempo => v(json['tempo_marking']) as String?;
   String? get titleOverride => v(json['title']) as String?;
   List<String> get characters => [for (final c in (v(json['characters']) as List?) ?? const []) '$c'];
+  /// The rules that speak for an automatic cut, and how often each one is right; none if it was moved by hand.
+  List<(String, double)> get why => [
+        for (final w in ((json['start'] as Map?)?['why'] as List?) ?? const []) ('${w['rule']}', (w['share'] as num).toDouble()),
+      ];
   bool get hasManualEdits => ['kind', 'incipit', 'start', 'end', 'title'].any((k) => sourceOf(json[k]) == 'manual');
 }
 

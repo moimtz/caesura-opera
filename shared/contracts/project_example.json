@@ -56,7 +56,7 @@
               "incipit": {"value": "Notte e giorno faticar", "source": "score_ocr", "confidence": 0.88},
               "tempo_marking": {"value": null, "source": "manual", "confidence": 1},
               "characters": {"value": ["leporello"], "source": "score_ocr", "confidence": 0.8},
-              "start": {"value": 362.4, "source": "chroma_align", "confidence": 0.74},
+              "start": {"value": 362.4, "source": "chroma_align", "confidence": 0.74, "why": [{"rule": "number", "share": 0.9}, {"rule": "double_meter", "share": 0.66}]},
               "end": {"value": 455.0, "source": "chroma_align", "confidence": 0.61},
               "phrases": [
                 {

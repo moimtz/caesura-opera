@@ -43,6 +43,11 @@ or in `C:\\Program Files\\Tesseract-OCR`.
 .\.venv\Scripts\python.exe -m caesura_analysis structure ..\tests\don_giovanni.pdf --reference ..\data\reference\don_giovanni.json
 ```
 
+```powershell
+# how the app reads some pages, what its rules correct in the whole score, and where a section may begin and why (an HTML page)
+.\.venv\Scripts\python.exe -m caesura_analysis map ..\tests\don_giovanni.pdf --whole --pages 23-26,52
+```
+
 ## Measuring against operas cut by hand
 
 ```powershell

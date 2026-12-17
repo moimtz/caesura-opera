@@ -1,0 +1,12 @@
+{
+  "comment": "Rules of the score (analysis/caesura_analysis/score/proofread.py). weight: how often the recording sounds more like the corrected notes than like the ones read, in three operas; seen: staves it was measured on. Under 0.5 a rule is only told. null: nothing to compare with. Rules that propose a cut have their weights in the model the app learns (score_cuts/reasons.py).",
+  "reading": [
+    {"id": "key_left_out", "weight": 0.84, "seen": 2172, "says": "the edition prints the key only in some systems: it still holds in the others"},
+    {"id": "key_holds", "weight": 0.86, "seen": 476, "says": "a key holds until another one is printed"},
+    {"id": "key_of_system", "weight": 0.85, "seen": 742, "says": "instruments that sound as written share one key"},
+    {"id": "key_of_transposing", "weight": 0.78, "seen": 60, "says": "a transposing instrument has the key of the strings, moved by its tuning"},
+    {"id": "clef_missing", "weight": 0.69, "seen": 936, "says": "a staff whose clef was not seen has the usual one of its instrument or singer"},
+    {"id": "clef_of_instrument", "weight": 0.47, "seen": 44, "says": "some instruments never change clef; another one may mean that the instrument was not recognised"},
+    {"id": "note_too_long", "weight": null, "seen": 0, "says": "a whole note does not fit in a short bar: a new time signature was probably missed"}
+  ]
+}

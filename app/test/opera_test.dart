@@ -67,6 +67,17 @@ void main() {
     expect(engine.ops.last, {'op': 'set_section', 'section': 's2', 'fields': {'incipit': 'Notte e giorno faticar!'}});
   });
 
+  for (final lang in uiLanguages.keys) {
+    testWidgets('[$lang] an automatic cut says why it is there', (tester) async {
+      await pumpOpera(tester, lang: lang);
+      expect(find.byKey(const ValueKey('cut-why')), findsNothing); // the first section begins with the recording
+      await tester.tap(find.text('I. Notte e giorno faticar').first);
+      await tester.pumpAndSettle();
+      final said = tester.widget<Text>(find.byKey(const ValueKey('cut-why'))).data!;
+      expect(said, contains('${tr('double barline with a new time signature')} (66 %)'));
+    });
+  }
+
   testWidgets('typing M in a text box does not cut', (tester) async {
     final engine = await pumpOpera(tester);
     await tester.tap(find.text('I. Notte e giorno faticar').first);

@@ -230,7 +230,7 @@ Automatic cuts and names (`score_cuts` in `analysis_tasks.md`), as a job.
 
 `{"score": "<PDF>" | null, "replace": false}` -> **202** `{"job": "..."}`. `score` is kept in the project, so it is sent once.
 While it works, `message` tells the step (`score page 150 of 431`). At the end the project has the new sections, each value with
-its source and confidence, and the job's `result` is `{"sections": 74, "used_score": true}`.
+its source and confidence (the start of a section also `why` it is cut there), and the job's `result` is `{"sections": 74, "used_score": true}`.
 
 - **400** `has_cuts`: there are cuts made by hand and `replace` is false. **400** `bad_input`: the score is not a PDF.
 - **409** `busy`: one at a time.

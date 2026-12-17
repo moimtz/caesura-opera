@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from caesura_analysis.evaluation import metrics, reference
-from caesura_analysis.score import changes, doublebars, languages, music, pages, structure
+from caesura_analysis.score import changes, doublebars, languages, music, pages, proofread, structure
 from caesura_analysis.tasks.audio_cuts import candidates, features
 from caesura_analysis.tasks.audio_cuts import train as audio_train
 from caesura_analysis.tasks.audio_cuts.ranker import Model
@@ -30,8 +30,9 @@ def read_score(pdf: str, report: Report, language: str = "it", works: list[dict[
                            progress=lambda done, total: report(0.95 * done / total, f"score page {done} of {total}"))
     report(0.96, "reading the index")
     doubles = doublebars.find(pdf, maps)
-    score = events.read(maps, doubles, structure.run(pdf))
     signs = changes.find(pdf, maps, doubles)
+    proofread.proofread(events.from_the_music(maps), doubles, signs)
+    score = events.read(maps, doubles, structure.run(pdf))
     score.announced = {(page, c.system, c.x) for page, own in signs.items() for c in own if c.courtesy}
     score.meters = events.new_meters(maps, score.bars, doubles, signs)
     known.add(score, works or [])

@@ -20,7 +20,8 @@ GOOD = """
     asked = json.load(open(source, encoding="utf-8"))
     print(json.dumps({"progress": 0.5, "message": "score page 1 of 2"}), flush=True)
     section = {"kind": "aria", "incipit": "Madamina", "tempo_marking": "Allegro", "singers": ["Leporello"],
-               "start": 4.0, "end": 10.0, "confidence": 0.8, "page": 84, "system": 1}
+               "start": 4.0, "end": 10.0, "confidence": 0.8, "page": 84, "system": 1,
+               "why": [{"rule": "double_meter", "share": 0.66}]}
     first = {"kind": "overture", "incipit": "", "tempo_marking": None, "singers": [], "start": 0.0, "end": 4.0,
              "confidence": 1.0, "page": 1, "system": 1}
     json.dump({"used_score": True, "bars": [[0.0, 1, 0.1, 0.1, 0.5, 0.4], [4.0, 2, 0.1, 0.1, 0.5, 0.4]], "cast": ["Leporello", "Don Giovanni"], "acts": [{"index": 1, "numbers": [
@@ -68,7 +69,8 @@ def test_automatic_cuts_fill_the_project(client, opened, monkeypatch, tmp_path):
     assert [c["name"] for c in p["cast"]] == ["Leporello", "Don Giovanni"]
     assert [n["label"]["value"] for n in p["acts"][0]["numbers"]] == [None, "IV"]
     s = p["acts"][0]["numbers"][1]["sections"][0]
-    assert s["start"] == {"value": 4.0, "source": "chroma_align", "confidence": 0.8} and s["score_ref"]["page"] == 84
+    assert s["start"] == {"value": 4.0, "source": "chroma_align", "confidence": 0.8, "why": [{"rule": "double_meter", "share": 0.66}]}
+    assert s["score_ref"]["page"] == 84
     titles = [n["title"] for n in client.get(f"/projects/{pid}/naming").json()]
     assert titles == ["Overture", "IV. Madamina - Aria di Leporello"]
     with open(pdf.with_name("pages.py"), "w", encoding="utf-8") as f:

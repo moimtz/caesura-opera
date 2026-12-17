@@ -74,7 +74,7 @@ and what the score says there (number, heading, tempo, key, who sings). Without 
 
 | Payload | Result |
 |---|---|
-| `{"files": [{"path": "...", "duration": 10822.3}], "score": {"path": "..."} \| null, "language": "it", "catalogue": [...]}` | `{"acts": [{"index": 1, "numbers": [{"label": "IV", "heading": "N. 4. Aria", "sections": [{"kind": "aria", "incipit": "...", "tempo_marking": null, "singers": ["Leporello"], "start": 1690.2, "end": 2010.0, "confidence": 0.8, "page": 84, "system": 1}]}]}], "cast": ["Leporello"], "used_score": true, "bars": [[0.0, 23, 0.24, 0.12, 0.31, 0.50]]}` |
+| `{"files": [{"path": "...", "duration": 10822.3}], "score": {"path": "..."} \| null, "language": "it", "catalogue": [...]}` | `{"acts": [{"index": 1, "numbers": [{"label": "IV", "heading": "N. 4. Aria", "sections": [{"kind": "aria", "incipit": "...", "tempo_marking": null, "singers": ["Leporello"], "start": 1690.2, "end": 2010.0, "confidence": 0.8, "page": 84, "system": 1, "why": [{"rule": "double_meter", "share": 0.66}]}]}]}], "cast": ["Leporello"], "used_score": true, "bars": [[0.0, 23, 0.24, 0.12, 0.31, 0.50]]}` |
 | the same with `"follow": true` | only `{"bars": [...]}`: the recording is followed, nothing is cut |
 
 `language`: the sung one; the score is read and its words heard in it (`shared/data/languages.json`, or any Tesseract code).
@@ -88,6 +88,12 @@ that the harmony gives. Without it the harmony goes alone. About a tenth of the 
 
 `bars`: `[time, page, left, top, right, bottom]` of each bar, in order; pages from 1, sides as shares of the page. `time` is null in
 the bars that were not heard.
+
+`why`: the rules that speak for the cut (`score_cuts/reasons.py`), the ones that count most first, and the share of the places like
+that which were cuts in the operas the app learnt from. Empty when only the trees chose it, and without a score.
+
+Before anything is decided the score is proofread (`score/proofread.py`): clefs and keys that cannot be so are corrected by rules,
+each with the weight it was measured to have (`shared/data/rules.json`).
 
 A cut goes where the applause ends; without applause, just after the last chord has died away, inside the pause.
 

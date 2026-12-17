@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
+from caesura_analysis.tasks.score_cuts import reasons
 from caesura_analysis.tasks.score_cuts.places import ABOUT_TIME, NAMES, PLACE_NAMES, Pairs, Place, true_times
 
 APART = 5.0  # seconds: no section is shorter
@@ -27,6 +28,7 @@ class Cut:
     time: float
     sure: float
     place: Place
+    why: list[tuple[str, float]] = field(default_factory=list)  # the rules that speak of it, and how often each is right
 
 
 @dataclass
@@ -44,6 +46,7 @@ class Chooser:
     when: list  # which second, two kinds of trees that vote together
     ear: object = None  # hears dry recitatives (dry.py)
     threshold: float = 0.4
+    rules: reasons.Reasons | None = None  # say why; they do not choose
     trained_on: list[str] = field(default_factory=list)
     names: list[str] = field(default_factory=lambda: list(NAMES))
 
@@ -51,6 +54,7 @@ class Chooser:
         if not found:
             return []
         sure = self.where.predict_proba(table)[:, 1]
+        true = reasons.spoken(found, table, near)
         sure = np.array([max(s, METER) if p.new_meter else s for p, s in zip(found, sure)])
         votes = sum(m.predict_proba(near.features[:, TIME_COLUMNS])[:, 1] for m in self.when) / len(self.when)
         listed = sum("contents" in p.kinds for p in found) >= MANY_ENTRIES
@@ -72,7 +76,7 @@ class Chooser:
             exact = float(votes[best]) if best is not None else 0.2
             if time > 2.0 and all(abs(time - c.time) >= APART for c in chosen):
                 share = max(0.75, float(sure[k])) if p.certain else float(sure[k])
-                chosen.append(Cut(time, round(float(np.sqrt(share * exact)), 3), p))
+                chosen.append(Cut(time, round(float(np.sqrt(share * exact)), 3), p, self.rules.why(true[k]) if self.rules else []))
         return sorted(chosen, key=lambda c: c.time)
 
     def save(self, path: Path) -> None:
@@ -105,4 +109,5 @@ def learn(examples: list[Example], trained_on: list[str] | None = None, ear: obj
         HistGradientBoostingClassifier(max_iter=120, learning_rate=0.05, max_leaf_nodes=8, min_samples_leaf=15,
                                        l2_regularization=3, random_state=0).fit(x, y, sample_weight=weight),
         ExtraTreesClassifier(600, min_samples_leaf=2, max_features=0.4, random_state=0, n_jobs=-1).fit(x, y, sample_weight=weight)]
-    return Chooser(where, when, ear, trained_on=trained_on or [])
+    rules = reasons.learn([reasons.spoken(e.places, e.table, e.pairs) for e in examples], [~np.isnan(t) for t in stands])
+    return Chooser(where, when, ear, rules=rules, trained_on=trained_on or [])

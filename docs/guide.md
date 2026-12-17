@@ -62,6 +62,7 @@ names of people) and the usual export destination.
    The view starts fitted to the whole work and never zooms or jumps by itself when cutting.
    Or **Import labels** from Audacity (they replace the sections).
    **Automatic cuts** proposes the cuts and their names from the recording and its score. Check them: it does not find them all.
+   Select a section to see why it was cut there.
 
    The **Score** tab shows the page of the cursor. Its buttons choose how it follows: a line inside the bar, the bar, only the
    page, or nothing. A click on a bar moves the cursor there. With the **pencil**, the lines of the cuts are dragged on the page,

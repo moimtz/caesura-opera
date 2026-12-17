@@ -108,11 +108,11 @@ def sections(score: Score, w: follow.Walk, cuts: list[Cut], duration: float, lan
     starts = bar_times(w, count)
     cast = cast_of(score)
     opening = [e for e in score.events if starts[e.bar] <= 4.0]
-    parts: list[tuple[float, float, int, list[Event]]] = [(0.0, 1.0, 0, opening)]
-    parts += [(c.time, c.sure, c.place.bar, c.place.events) for c in cuts if c.time > 2.0]
+    parts: list[tuple[float, float, int, list[Event], list]] = [(0.0, 1.0, 0, opening, [])]
+    parts += [(c.time, c.sure, c.place.bar, c.place.events, c.why) for c in cuts if c.time > 2.0]
     acts: list[dict[str, Any]] = []
     act, number, heading, number_kind = 1, None, None, None
-    for k, (t, sure, bar, own) in enumerate(parts):
+    for k, (t, sure, bar, own, why) in enumerate(parts):
         end = parts[k + 1][0] if k + 1 < len(parts) else duration
         until = parts[k + 1][2] if k + 1 < len(parts) else count
         new_number = False
@@ -140,7 +140,8 @@ def sections(score: Score, w: follow.Walk, cuts: list[Cut], duration: float, lan
             "tempo_marking": tidy_tempo(entry.tempo if entry and entry.tempo else tempo),
             "singers": named if kind in SOLO else [],
             "start": round(t, 3), "end": round(end, 3), "confidence": round(float(min(1.0, sure)), 2),
-            "page": score.bars[bar].page + 1, "system": score.bars[bar].system + 1}
+            "page": score.bars[bar].page + 1, "system": score.bars[bar].system + 1,
+            "why": [{"rule": rule, "share": share} for rule, share in why]}
         if not acts or acts[-1]["index"] != act:
             acts.append({"index": act, "numbers": []})
         numbers = acts[-1]["numbers"]

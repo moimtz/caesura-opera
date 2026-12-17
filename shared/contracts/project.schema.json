@@ -31,7 +31,15 @@
         "value": true,
         "source": {"$ref": "#/$defs/Source"},
         "confidence": {"type": "number", "minimum": 0, "maximum": 1, "description": "1 for manual and file values."},
-        "detail": {"type": "string", "description": "Optional human note, e.g. 'score page 112'."}
+        "detail": {"type": "string", "description": "Optional human note, e.g. 'score page 112'."},
+        "why": {
+          "type": "array",
+          "description": "Of an automatic cut: the rules that speak for it, the ones that count most first, and how often each one is right.",
+          "items": {
+            "type": "object", "required": ["rule", "share"], "additionalProperties": false,
+            "properties": {"rule": {"type": "string"}, "share": {"type": "number", "minimum": 0, "maximum": 1}}
+          }
+        }
       }
     },
     "StringValue": {"$ref": "#/$defs/Value", "properties": {"value": {"type": "string"}}},
