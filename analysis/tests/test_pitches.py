@@ -40,3 +40,16 @@ def test_key_and_accidentals():
 def test_transposing_instruments_sound():
     assert tuning("Sib") == 10 and tuning("Mib") == 3 and tuning("La") == 9 and tuning("Do") == 0 and tuning("G") == 7
     assert _pitches(_page("G", [(200, 2.5, "filled")], tuned_in="Sib"))[0] == [7]  # written A sounds G
+
+
+def test_a_clef_inside_the_staff_counts_from_there():
+    pm = _page("G", [(200, 3, "filled"), (420, 3, "filled")])
+    pm.staves[0].clefs = [(400, "F")]
+    assert _pitches(pm)[0] == [7, 11]  # G in G clef, then B in F clef
+
+
+def test_an_accidental_belongs_to_one_note():
+    """A flat before B, and an A right after it half a space lower: only the B is flat."""
+    y = int(100 + 2 * SP)
+    flat = Symbol("flat", (270, y - int(0.72 * 36), 282, y + 36 - int(0.72 * 36)))
+    assert _pitches(_page("G", [(300, 2, "filled"), (318, 2.5, "filled")], symbols=[flat]))[0] == [10, 9]

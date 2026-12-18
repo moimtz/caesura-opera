@@ -113,3 +113,35 @@ def test_beams_are_not_heads():
     clean = symbols.erase_lines(dark, [s])
     heads = symbols.noteheads(clean, dark, s, [], 110)
     assert [round(h.x, -1) for h in heads] == [310, 390]
+
+
+def test_accidentals_that_touch_a_slur():
+    """A flat under a slur is one shape with it, so it does not stand alone; it is found from its note."""
+    dark, s = page([(0xE050, 56, 3), (0xE260, 470, 2), (0xE0A4, 500, 2), (0xE0A4, 640, 3)], [(518, 1.9, -1.5), (658, 2.9, -0.5)])
+    dark = dark.copy()
+    dark[s.top + 6:s.top + 10, 430:640] = True  # the slur, across the top of the flat
+    clean = symbols.erase_lines(dark, [s])
+    loose = symbols.loose_symbols(clean, s)
+    assert not any(q.kind == "flat" for q in loose)
+    heads = symbols.noteheads(clean, dark, s, loose, 110)
+    found = symbols.accidentals(clean, s, heads, loose)
+    assert [(q.kind, round(symbols.mark_height(q) - s.top) // SP) for q in found] == [("flat", 2)]
+
+
+def test_a_clef_inside_the_staff():
+    """A tenor clef after some notes: found where it is, and only there."""
+    marks = [(0xE050, 56, 3), (0xE0A4, 300, 2), (0xE0A4, 400, 3), (0xE05C, 600, 1), (0xE0A4, 720, 2)]
+    dark, s = page(marks, [(318, 1.9, -1.5), (418, 2.9, -0.5), (738, 1.9, -1.5)])
+    clean = symbols.erase_lines(dark, [s])
+    end = header.read(clean, [s])[0].end
+    assert [(round(x0, -1), name) for x0, _, name in header.changes(clean, s, end)] == [(600, "C4")]
+    plain, _ = page(marks[:3] + marks[4:], [(318, 1.9, -1.5), (418, 2.9, -0.5), (738, 1.9, -1.5)])
+    clean = symbols.erase_lines(plain, [s])
+    assert header.changes(clean, s, end) == []
+
+
+def test_the_accidentals_of_a_first_chord_are_no_key():
+    """Two sharps one over the other before a chord, right after the clef: a key would write C sharp lower, next."""
+    marks = [(0xE050, 56, 3), (0xE262, 110, 0), (0xE262, 126, -2.5), (0xE0A4, 150, 0), (0xE0A4, 150, -2.5)]
+    _, _, clean, s = read(marks, stems=[(168, 0, -5)], ledgers=[(150, -1), (150, -2)])
+    assert header.read(clean, [s])[0].key == 0

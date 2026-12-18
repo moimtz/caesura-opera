@@ -24,6 +24,25 @@ All of them must pass before a release; CI runs them on every push.
 | Analysis | in `analysis`, with its `.venv` active: `python -m pytest -q` |
 | App | in `app`: `flutter analyze` and `flutter test` |
 
+## Checking the score reader
+
+Two ways, for two questions.
+
+- **How well, with an exact truth:** pages engraved from symbolic scores (Verovio), made to look scanned, where the place
+  and height of every note are known. The measure is kept outside the repository (its scores are not free to share);
+  it counts the notes found, those at the right height and those that are not there.
+- **How well on a real score:** the `check` command draws every note read over the page, with its name as written, and the
+  clef and key read at the start of each staff. Clicks mark a note at the wrong height, something that is no note, or a
+  note that was missed; the page counts the share read right and saves the marks as JSON.
+
+  ```powershell
+  # in analysis, with its .venv active; the page is written to data/analysis/<score>/check.html
+  python -m caesura_analysis check ..\tests\rigoletto.pdf --pages 180,181
+  ```
+
+A change to the reader stays only if it does not make either worse. When it changes what a page map holds, raise
+`MAP_VERSION` in `score/music.py` so that maps kept from before are read again.
+
 ## Branches and versions
 
 - One branch per phase of the roadmap (`docs/TODO.md`), with a simple name (`contracts`, `naming`, `lrc`…).

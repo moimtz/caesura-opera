@@ -11,7 +11,8 @@ analysis/
 │   ├── alignment.py         laying one piece of music along another
 │   ├── evaluation/          references (operas cut by hand), metrics of the cuts, structure vs reference
 │   ├── score/               from the picture to the notes: pages, layout, headers, symbols, repeats, OCR, lyrics, instruments,
-│   │                        table of contents; proofread.py corrects it by rules, wording.py mends the sung text, terms.py is the
+│   │                        table of contents; headnet.py finds black heads with a small network (models/heads.onnx);
+│   │                        proofread.py corrects it by rules, wording.py mends the sung text, terms.py is the
 │   │                        glossary, musicxml.py writes it all, report.py shows it as a page, sound.py lets you hear it
 │   ├── form/                from MusicXML to the form of a piece, wherever the file comes from: reader, similarity (the piece
 │   │                        compared with itself), signs and evidence (reasons to divide), sonata, analyse (the tree), report
@@ -20,6 +21,7 @@ analysis/
 │       ├── score_cuts/      cuts with the score: follow (the recording on the score), words (what is heard), places, chooser
 │       │                    (which are cuts, and when), reasons (why), ending (the exact moment), assemble (the names)
 │       └── template_cuts/   the cuts of a recording copied to another one of the same work
+├── omr/                     how the head network is made again: random scores, engraving, training (see omr/README.md)
 └── tests/                   pytest
 ```
 
@@ -54,6 +56,8 @@ or in `C:\\Program Files\\Tesseract-OCR`.
 # the score as MusicXML (pitches as they sound; its rhythm is not read), what was read as sound, and the form of a piece
 .\.venv\Scripts\python.exe -m caesura_analysis musicxml ..\tests\don_giovanni.pdf
 .\.venv\Scripts\python.exe -m caesura_analysis musicxml ..\tests\rigoletto.pdf --pages 20-23 --out ..\data\analysis\rigoletto\passage.mxl
+# every note read, named, over the page: a click marks it wrong or missing, and the page counts how many are right
+.\.venv\Scripts\python.exe -m caesura_analysis check ..\tests\rigoletto.pdf --pages 180
 .\.venv\Scripts\python.exe -m caesura_analysis sound ..\data\analysis\don_giovanni\don_giovanni.mxl --bars 1-30 --tempo 60
 .\.venv\Scripts\python.exe -m caesura_analysis form ..\data\analysis\don_giovanni\don_giovanni.mxl
 ```
@@ -76,4 +80,5 @@ Each task adds its packages to `requirements.txt` in the phase that brings it.
 
 The score reader is compared with, and takes ideas from, [homr](https://github.com/liebharc/homr) (a network that reads one staff at
 a time) and [PartiScan](https://github.com/flog426369/PartiScan) (full orchestral scores). Neither is part of this project: they
-are run apart, only to measure. The test pages are engraved with [Verovio](https://www.verovio.org).
+are run apart, only to measure. The test pages are engraved with [Verovio](https://www.verovio.org). The idea of finding heads as
+the peaks of a map of centres comes from CenterNet (Zhou, Wang and Krähenbühl, "Objects as Points", 2019).

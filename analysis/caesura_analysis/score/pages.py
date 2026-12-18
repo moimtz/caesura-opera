@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import pymupdf
+from scipy import ndimage
 from PIL import Image
 
 
@@ -244,3 +245,59 @@ def _hidden_staves(row_fill: np.ndarray, known: list[tuple[int, int]]) -> list[t
         if best_top is not None and best > 0.2:
             found.append((best_top, int(round(best_top + size))))
     return found
+
+
+BEND_STEP = 64  # pixels: a staff's lines are followed in stretches this wide
+
+
+def bends(staves: list[Staff], dark: np.ndarray) -> list[np.ndarray]:
+    """How far each staff's lines are from where its first and fifth lines were measured, at every x (in pixels, down is
+    positive). A page that was not flat on the scanner bends its staves by most of a space from one end to the other.
+    In each stretch the five lines are laid where they gather most ink; a stretch with no clear lines (a brace, text)
+    takes its neighbours' shift."""
+    width = dark.shape[1]
+    out = []
+    for s in staves:
+        sp = (s.bottom - s.top) / 4
+        reach = max(2, int(0.8 * sp))
+        centres, shifts = [], []
+        for x0 in range(max(0, s.left), min(width, s.right) - BEND_STEP // 2, BEND_STEP):
+            a, b = int(s.top - reach - 2), int(s.bottom + reach + 3)
+            if a < 0 or b > dark.shape[0]:
+                continue
+            # the rows' ink, softened, is read between rows: a shift of a quarter of a pixel counts
+            fill = ndimage.gaussian_filter1d(dark[a:b, x0:x0 + BEND_STEP].mean(axis=1).astype(np.float32), 1.0)
+            ds = np.arange(-reach, reach + 0.01, 0.25)
+            lines = np.array([s.top + k * sp for k in range(5)]) - a
+            values = np.interp(lines[None, :] + ds[:, None], np.arange(len(fill)), fill).mean(axis=1)
+            k = int(np.argmax(values))
+            best, at = float(values[k]), float(ds[k])
+            if best >= 0.4:
+                centres.append(x0 + BEND_STEP / 2)
+                shifts.append(at)
+        if len(shifts) < 3:
+            out.append(np.zeros(width, np.float32))
+            continue
+        # a stretch full of beams can pull its lines a space off: each shift is checked against its neighbours
+        kept = np.array(shifts, np.float32)
+        smooth = np.array([np.median(kept[max(0, k - 2):k + 3]) for k in range(len(kept))], np.float32)
+        out.append(np.interp(np.arange(width), centres, smooth).astype(np.float32))
+    return out
+
+
+def straighten(picture: np.ndarray, staves: list[Staff], shifts: list[np.ndarray]) -> np.ndarray:
+    """The page with its staff lines made straight: each column moved up or down by the bend of the staves around it,
+    and between two staves by a mix of both."""
+    if not staves or not any(np.abs(s).max() >= 1 for s in shifts):
+        return picture
+    h, w = picture.shape
+    middles = np.array([(s.top + s.bottom) / 2 for s in staves], np.float32)
+    table = np.stack(shifts)  # staff, x
+    rows = np.arange(h, dtype=np.float32)
+    k = np.clip(np.searchsorted(middles, rows) - 1, 0, len(staves) - 1)
+    k2 = np.clip(k + 1, 0, len(staves) - 1)
+    span = np.maximum(middles[k2] - middles[k], 1)
+    t = np.clip((rows - middles[k]) / span, 0, 1)[:, None]
+    field = (1 - t) * table[k] + t * table[k2]  # rows, x
+    source = np.clip(np.round(rows[:, None] + field).astype(np.int32), 0, h - 1)
+    return picture[source, np.arange(w)[None, :]]

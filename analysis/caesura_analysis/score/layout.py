@@ -19,7 +19,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from caesura_analysis.score import header, instruments, languages, ocr, pages, symbols
+from caesura_analysis.score import header, headnet, instruments, languages, ocr, pages, symbols
 from caesura_analysis.score.ocr import Word
 from caesura_analysis.score.toc import _NUMBER, ACT_LINE, _rows, fold, kind_of
 
@@ -46,6 +46,7 @@ class StaffMap:
     noteheads: list[symbols.Head] = field(default_factory=list)
     symbols: list[symbols.Symbol] = field(default_factory=list)  # rests, accidentals, dynamics...
     clef: str | None = None  # "G", "F", "C" (alto), "C4" (tenor) or "C1" (soprano)
+    clefs: list[tuple[int, str]] = field(default_factory=list)  # clefs inside the staff: (x where each begins, clef)
     time: str | None = None  # "C", "3/4"... when printed at the start of the system
     header_end: int = 0  # x where clef, key and time end
     key: int = 0  # sharps, or flats if negative
@@ -56,6 +57,7 @@ class StaffMap:
     players: str | None = None  # "I", "II"...
     braced: bool = False  # joined by a brace to the staff above
     voice: bool = False  # sung: it has sung text under it, or a character's label
+    bend: list[float] = field(default_factory=list)  # how far its lines were moved to make them straight, every 64 px
 
     @property
     def spacing(self) -> float:
@@ -99,6 +101,19 @@ class PageMap:
 
     def to_json(self) -> dict:
         return asdict(self)
+
+    def on_page(self, x: float, y: float) -> float:
+        """Where a point of the map (read on the page made straight) is on the page as printed: its y."""
+        bent = [s for s in self.staves if s.bend]
+        if not bent:
+            return y
+        k = min(len(bent[0].bend) - 1, max(0, int(round(x / pages.BEND_STEP))))
+        middles = [(s.top + s.bottom) / 2 for s in bent]
+        below = next((i for i, m in enumerate(middles) if m >= y), len(bent) - 1)
+        above = max(0, below - 1) if middles[below] > y else below
+        span = max(1.0, middles[below] - middles[above])
+        t = min(1.0, max(0.0, (y - middles[above]) / span)) if below != above else 0.0
+        return y + (1 - t) * bent[above].bend[k] + t * bent[below].bend[k]
 
 
 # ------------------------------------------------------------------------------------------------ light OMR
@@ -262,6 +277,50 @@ def _beyond(clean: np.ndarray, s: StaffMap, x: float, y: float, other: StaffMap)
     return False
 
 
+def _on_other_staves(staves: list[StaffMap]) -> None:
+    """A head on the lines of another staff, or right next to them, is that staff's: the network sees seven spaces
+    above and below a staff, and so it also sees the notes of its neighbours."""
+    for s in staves:
+        kept = []
+        for n in s.noteheads:
+            mine = _off(s, n.y)
+            if not any(t is not s and _off(t, n.y) < 1.0 and mine - _off(t, n.y) > 1.5 for t in staves
+                       if t.left - t.spacing <= n.x <= t.right + t.spacing):
+                kept.append(n)
+        s.noteheads = kept
+    # between the last staff of a system and the first of the next, a head seen by both is the nearer one's
+    for a, b in zip(staves, staves[1:]):
+        if a.system == b.system:
+            continue
+        near = 0.5 * min(a.spacing, b.spacing)
+        a.noteheads = [p for p in a.noteheads if not any(
+            abs(p.x - q.x) < near and abs(p.y - q.y) < near and _off(b, q.y) < _off(a, p.y) for q in b.noteheads)]
+        b.noteheads = [q for q in b.noteheads if not any(
+            abs(p.x - q.x) < near and abs(p.y - q.y) < near and _off(a, p.y) <= _off(b, q.y) for p in a.noteheads)]
+
+
+def _stem_down(clean: np.ndarray, x: int, y: int, sp: float) -> bool | None:
+    """Whether the stem at a head's side goes down from it (None: no stem found)."""
+    a, b = max(0, int(y - 8 * sp)), min(clean.shape[0], int(y + 8 * sp))
+    c, d = max(0, int(x - 0.9 * sp)), min(clean.shape[1], int(x + 0.9 * sp))
+    window = clean[a:b, c:d]
+    runs = pages._runs(window)
+    row = int(y - a)
+    best = None
+    for col in range(window.shape[1]):
+        if runs[row, col] < 2.3 * sp:
+            continue
+        up = row
+        while up > 0 and window[up - 1, col]:
+            up -= 1
+        down = row
+        while down < window.shape[0] - 1 and window[down + 1, col]:
+            down += 1
+        if best is None or down - up > best[0]:
+            best = (down - up, (down - row) > (row - up))
+    return None if best is None else best[1]
+
+
 def _own_heads(staves: list[StaffMap], clean: np.ndarray) -> None:
     """A head between two staves is found by both: the note on the ledger lines of one is, for the other, a note far
     away on lines that are not its own. It belongs to the staff its ledger lines lead to, else to the nearer one."""
@@ -274,7 +333,11 @@ def _own_heads(staves: list[StaffMap], clean: np.ndarray) -> None:
             for j, q in enumerate(b.noteheads):
                 if abs(p.x - q.x) < near and abs(p.y - q.y) < near:
                     not_a, not_b = _beyond(clean, a, p.x, p.y, b), _beyond(clean, b, q.x, q.y, a)
-                    to_b = not_a if not_a != not_b else _off(a, p.y) > _off(b, q.y)
+                    if not_a != not_b:
+                        to_b = not_a
+                    else:  # off its staff, a note's stem points to it
+                        down = _stem_down(clean, p.x, p.y, a.spacing)
+                        to_b = down if down is not None else _off(a, p.y) > _off(b, q.y)
                     (lost_a if to_b else lost_b).add(i if to_b else j)
         a.noteheads = [p for i, p in enumerate(a.noteheads) if i not in lost_a]
         b.noteheads = [q for j, q in enumerate(b.noteheads) if j not in lost_b]
@@ -290,7 +353,14 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
     dark = img < 140
     h, w = dark.shape
     raw = [pages.exact(s, dark) for s in pages.staves(pdf, page, dpi)]
-    staves = [StaffMap(i, s.top, s.bottom, s.left, s.right) for i, s in enumerate(raw)]
+    # a page that was not flat bends its staves: it is made straight first, and everything is read on it
+    shifts = pages.bends(raw, dark)
+    straight = pages.straighten(img, raw, shifts)
+    if straight is not img:
+        img, dark = straight, straight < 140
+        raw = [pages.exact(s, dark) for s in raw]
+    staves = [StaffMap(i, s.top, s.bottom, s.left, s.right, bend=[round(float(v), 1) for v in b[::pages.BEND_STEP]])
+              for i, (s, b) in enumerate(zip(raw, shifts))]
     clean = symbols.erase_lines(dark, staves) if staves else dark
     for s in staves:
         s.barlines = _barlines(dark, s, clean)
@@ -319,14 +389,38 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
         for s, head in zip(ss, header.read(clean, ss)):
             s.clef, s.key, s.time, s.header_end = head.clef, head.key, head.time, head.end
             if notes:
-                s.symbols = [q for q in symbols.loose_symbols(clean, s) if q.box[0] >= head.end - s.spacing]
-                heads = symbols.noteheads(clean, dark, s, s.symbols, head.end, s.barlines)
+                inside = header.changes(clean, s, head.end)
+                s.clefs = [(x0, name) for x0, _, name in inside]
+                s.symbols = [q for q in symbols.loose_symbols(clean, s) if q.box[0] >= head.end - s.spacing
+                             and not any(x0 <= q.cx <= x1 for x0, x1, _ in inside)]
+                s.symbols += [symbols.Symbol("clef", (x0, int(s.top - s.spacing), x1, int(s.bottom + s.spacing)))
+                              for x0, x1, _ in inside]
+                if headnet.available():
+                    heads, marks = headnet.read(dark, s, head.end, s.barlines)
+                    if marks:  # the network's accidentals, not those named as loose shapes
+                        s.symbols = [q for q in s.symbols if q.kind not in symbols.ALTERATIONS] + marks
+                    if headnet.HOLLOW_BY_RULES:  # the rules know hollow heads better than the network does yet
+                        black = [n for n in heads if n.kind == "filled"]
+                        hollow = [n for n in symbols.noteheads(clean, dark, s, s.symbols, head.end, s.barlines)
+                                  if n.kind != "filled" and n.like >= headnet.HOLLOW_LIKE
+                                  and not any(abs(n.x - o.x) < 0.6 * s.spacing and abs(n.y - o.y) < 0.6 * s.spacing
+                                              for o in black)]
+                        heads = sorted(black + hollow, key=lambda q: (q.x, q.y))
+                else:
+                    heads = symbols.noteheads(clean, dark, s, s.symbols, head.end, s.barlines)
                 strokes = symbols.tremolos(clean, s, heads, s.symbols) if notes is True else []
                 s.symbols = [q for q in s.symbols if not any(_overlap(q.box, t.box) > 0.3 for t in strokes)] + strokes
                 s.noteheads = [n for n in heads if not any(t.box[0] <= n.x <= t.box[2] and t.box[1] <= n.y <= t.box[3]
                                                            for t in strokes)]
     if notes:
+        if headnet.available():
+            _on_other_staves(staves)
+        else:  # the network's heads come with their own likelihood
+            symbols.keep_likely(staves)
         _own_heads(staves, clean)
+        for s in staves:  # once each head is on its own staff
+            if not headnet.reads_accidentals():
+                s.symbols += symbols.accidentals(clean, s, s.noteheads, s.symbols)
 
     pm = PageMap(page, w, h, dpi, staves=staves, systems=systems)
     ws = words if words is not None else ocr.words(pdf, page, langs=languages.page_codes(languages.sung()), psm=11)

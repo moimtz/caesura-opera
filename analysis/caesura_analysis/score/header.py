@@ -4,6 +4,10 @@ A musician expects them there and nowhere has to search: the clef sits on a know
 follow a fixed order of heights, and the time signature fills the staff at the same place on every staff. So each
 symbol is not looked for, but checked: the font's symbol is laid on the place where it should be, and the likeness
 decides. The whole system votes where a single staff is in doubt.
+
+A clef can also change inside a staff (a recitative passing from one singer to another, a bassoon going up to the
+tenor clef): it is sought only where ink fills most of the staff's height, and must look like a clef much more than
+one in the header has to.
 """
 
 from __future__ import annotations
@@ -22,8 +26,8 @@ CLEFS = {"G": (0xE050, 3), "F": (0xE062, 1), "C": (0xE05C, 2), "C4": (0xE05C, 1)
 # heights of the accidentals of a key in G clef, in the order they are written
 FLATS = [2, 0.5, 2.5, 1, 3, 1.5, 3.5]
 SHARPS = [0, 1.5, -0.5, 1, 2.5, 0.5, 2]
-SHIFT = {"G": 0.0, "F": 1.0, "C": 0.5, "C4": -0.5, "C1": -1.0}  # the same notes in other clefs
-FLAT, SHARP = 0xE260, 0xE262
+SHIFT = {"G": 0.0, "G8": 0.0, "F": 1.0, "C": 0.5, "C4": -0.5, "C1": -1.0}  # the same notes in other clefs
+FLAT, SHARP, NATURAL = 0xE260, 0xE262, 0xE261
 DIGITS = [0xE080 + k for k in range(10)]
 TIMES = {"4/4": (4, 4), "3/4": (3, 4), "2/4": (2, 4), "6/8": (6, 8), "3/8": (3, 8), "9/8": (9, 8), "12/8": (12, 8),
          "2/2": (2, 2), "3/2": (3, 2)}
@@ -34,7 +38,7 @@ SURE = 0.6  # likeness from which a clef is believed at once
 
 @dataclass
 class Header:
-    clef: str | None = None  # "G", "F", "C" (alto), "C4" (tenor) or "C1" (soprano)
+    clef: str | None = None  # "G", "G8" (tenor: sounds an octave lower), "F", "C" (alto), "C4" (tenor), "C1" (soprano)
     clef_score: float = 0.0
     key: int = 0  # sharps, or flats if negative
     time: str | None = None  # "C", "C|", "3/4"...
@@ -97,7 +101,26 @@ class _Strip:
             value = float(score[:, j].max())
             if value > best[0]:
                 best = (value, a + j, a + j + w)
+                i = int(np.argmax(score[:, j]))
+                self.laid = (picture, ya + 2 * i, a + j)
         return best
+
+    def wipe(self) -> None:
+        """Takes away the symbol laid last at its best place: what touches it is then seen alone."""
+        picture, top, left = self.laid
+        h, w = picture.shape
+        self.ink[top:top + h, left:left + w][picture > 0.2] = 0
+
+
+TENOR_G = (0.38, 0.58)  # likeness with the G clef of a G clef that carries a C clef
+
+
+def _tenor_g(clean: np.ndarray, s, x: int) -> bool:
+    """The tenor's G clef of Italian scores (Ricordi): a G clef with a small C clef drawn over its upper part, to say
+    that it sounds an octave lower. It looks less like a G clef, and its upper half is full of ink."""
+    sp = s.spacing
+    part = clean[max(0, int(s.top - 0.2 * sp)):int(s.top + 2.2 * sp), int(x + 0.8 * sp):int(x + 2.4 * sp)]
+    return part.size > 0 and float(part.mean()) >= 0.725
 
 
 def start_of(clean: np.ndarray, s) -> int:
@@ -111,24 +134,44 @@ def start_of(clean: np.ndarray, s) -> int:
     return int(groups[0][-1]) + 2 if groups[0][0] <= s.left + 1.2 * sp else s.left
 
 
+def _key_place(order: list[float], n: int, clef: str, sign: int) -> float:
+    """The staff position of the n-th accidental of a key, in spaces from the first line."""
+    pos = order[n] + SHIFT[clef]
+    if sign > 0 and clef == "C4" and n in (0, 2):
+        pos += 3.5  # the tenor clef writes these an octave lower
+    # above the staff only a little; the soprano clef writes them all inside
+    return pos if pos >= (0 if clef == "C1" else -0.6) else pos + 3.5
+
+
 def _key(strip: _Strip, clef: str, x: float) -> tuple[int, float, float]:
     """Accidentals one after another at their heights, from x (in spaces): (count, x where they end, likeness)."""
     best = (0, x, 0.0)
     for code, order, sign in ((FLAT, FLATS, -1), (SHARP, SHARPS, 1)):
         at, scores = x, []
-        for n, height in enumerate(order):
-            pos = height + SHIFT[clef]
-            if sign > 0 and clef == "C4" and n in (0, 2):
-                pos += 3.5  # the tenor clef writes these an octave lower
-            pos = pos if pos >= -0.6 else pos + 3.5
+        for n in range(len(order)):
+            pos = _key_place(order, n, clef, sign)
             value, a, b = strip.lay((code,), pos, at - 0.3, at + (1.7 if n == 0 else 0.6), sizes=(0.95, 1.05))
             if value < 0.6:
                 break
+            if n == 0 and _stacked(strip, a / strip.size, pos, [_key_place(order, 1, clef, sign)]):
+                break  # the accidentals of a chord, one over another, and no key
             scores.append(value)
             at = b / strip.size - 0.35
         if scores and sum(scores) > best[2] * max(1, abs(best[0])):
             best = (sign * len(scores), at + 0.2, float(np.mean(scores)))
     return best
+
+
+def _stacked(strip: _Strip, x: float, pos: float, then: list[float]) -> bool:
+    """Whether another accidental stands over or under the one at (x, pos), or just after it at a height a key would not
+    use next (`then`): those are the accidentals of a chord, not a key."""
+    for code in (FLAT, SHARP, NATURAL):
+        for other in np.arange(-3.0, 6.01, 0.5):
+            if abs(other - pos) < 1.0 or min(abs(other - h) for h in then) < 0.75:
+                continue
+            if strip.lay((code,), float(other), x - 0.35, x + 1.3, 0.15, (1.0,))[0] >= 0.65:
+                return True
+    return False
 
 
 def _time(strip: _Strip, x: float) -> tuple[str | None, float, float]:
@@ -191,10 +234,17 @@ def read(clean: np.ndarray, staves: list) -> list[Header]:
         x = strip.x0 + best[1]
         clef_end = (best[2] - best[1]) / strip.size
         strips.append((_Strip(clean, s, x), clef_end))
-        out.append(Header(name if best[0] >= 0.45 else None, round(best[0], 2), start=x))
+        clef = name if best[0] >= 0.45 else None
+        if name == "G" and TENOR_G[0] <= best[0] < TENOR_G[1] and _tenor_g(clean, s, x):
+            clef = "G8"
+        out.append(Header(clef, round(best[0], 2), start=x))
     end = float(np.median([e for (_, e), h in zip(strips, out) if h.clef] or [2.8]))
     keys = []
     for h, (strip, clef_end) in zip(out, strips):
+        if h.clef:  # a key's first accidental can lean into the clef's curve
+            code, pos = CLEFS["G" if h.clef == "G8" else h.clef]
+            strip.lay((code,), pos, 0.0, 0.4)
+            strip.wipe()
         h.key, x, _ = _key(strip, h.clef or "G", min(clef_end, end + 0.5) - 0.3)
         keys.append(x)
     # the time signature stands at one x for the whole system, after the longest key
@@ -211,3 +261,37 @@ def read(clean: np.ndarray, staves: list) -> list[Header]:
         h.time = common if agreed else None
         h.end = int(h.start + last * strip.size) if any(q.clef for q in out) else h.start
     return out
+
+
+CHANGE = 0.62  # likeness from which a clef inside the staff is believed: there, notes and chords can look like one
+
+
+def changes(clean: np.ndarray, s, start: int) -> list[tuple[int, int, str]]:
+    """The clefs written inside a staff, after its header: (x where each begins, x where it ends, clef). A new clef is often drawn
+    smaller. It is sought only where ink fills most of the staff's height over a clef's width, which notes and stems
+    alone seldom do; there, each clef of the font is laid on its own line."""
+    sp = s.spacing
+    a, b = max(0, int(s.top - 0.5 * sp)), min(clean.shape[0], int(s.bottom + 0.5 * sp))
+    band = ndimage.binary_closing(clean[a:b, :], structure=np.ones((3, 1)))
+    fill = ndimage.uniform_filter1d(band.mean(axis=0).astype(np.float32), max(3, int(1.2 * sp)))
+    first, last = int(start + sp), min(clean.shape[1], int(s.right - sp))
+    if last <= first:
+        return []
+    peaks = first + np.flatnonzero((fill[first:last] >= 0.3)
+                                   & (fill[first:last] == ndimage.maximum_filter1d(fill, int(3.5 * sp))[first:last]))
+    found: list[tuple[float, int, int, str]] = []
+    for x in peaks:
+        if found and x - found[-1][2] < 2 * sp:
+            continue
+        strip = _Strip(clean, s, max(0, int(x - 3 * sp)))
+        # a quick look first, at one size, the three C clefs at once
+        if max(strip.lay((code,), pos, 0.5, 3.5, slack, (0.86,))[0]
+               for code, pos, slack in ((0xE050, 3, 0.4), (0xE062, 1, 0.4), (0xE05C, 2.5, 1.7))) < CHANGE - 0.12:
+            continue
+        looks = {name: strip.lay((code,), pos, 0.5, 3.5, 0.25, (0.72, 0.82, 0.92, 1.0))
+                 for name, (code, pos) in CLEFS.items()}
+        name = max(looks, key=lambda k: looks[k][0])
+        value, left, right = looks[name]
+        if value >= CHANGE:
+            found.append((value, int(strip.x0 + left), int(strip.x0 + right), name))
+    return [(x0, x1, name) for _, x0, x1, name in found]

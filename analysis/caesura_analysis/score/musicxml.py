@@ -26,7 +26,7 @@ DIVISIONS = 8  # of a quarter note
 BEATS = {"C": (4, 4), "C|": (2, 2)}
 STEPS = "CDEFGAB"
 SEMITONES = [0, 2, 4, 5, 7, 9, 11]
-CLEF = {"G": ("G", 2), "F": ("F", 4), "C": ("C", 3), "C4": ("C", 4), "C1": ("C", 1)}
+CLEF = {"G": ("G", 2), "G8": ("G", 2), "F": ("F", 4), "C": ("C", 3), "C4": ("C", 4), "C1": ("C", 1)}
 LENGTH = {"whole": 4 * DIVISIONS, "half": 2 * DIVISIONS, "filled": DIVISIONS}  # the most that each head may last
 TYPES = [(32, "whole"), (16, "half"), (8, "quarter"), (4, "eighth"), (2, "16th"), (1, "32nd")]
 DOCTYPE = '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n'
@@ -212,6 +212,8 @@ def _part(part: ET.Element, name: str, systems: list, doubles: dict, changes: di
         now = Counter(plain or [q.key for q in staves]).most_common(1)[0][0]
         printed = next((q.time for q in staves if q.time), None)
         found = pitches.written(s, edges) if s is not None else []
+        if s is not None and s.clef == "G8":  # written as in a G clef, sounding an octave lower
+            found = [(bar, place, step - 7, alter, kind) for bar, place, step, alter, kind in found]
         shift = pitches.tuning(s.tuned_in) if s is not None else 0
         every = [p for q in staves for p in (n[1] for n in pitches.written(q, edges))] if s is not None else []
         start = min(0.12, sorted(every)[len(every) // 50]) if every else 0.05
@@ -229,7 +231,10 @@ def _part(part: ET.Element, name: str, systems: list, doubles: dict, changes: di
             # a new time read at the start of the system, or after a barline in it
             fresh = change.time if change and change.time else printed if not k and printed else None
             new_key = now if not k and now != key else change.key if change and change.key is not None and change.key != key else None
-            new_clef = s.clef if s is not None and s.clef in CLEF and s.clef != clef else None
+            # the clef the bar's first note is read in: one written inside the staff counts from there on
+            first_x = min((n.x for n in s.noteheads if a <= n.x < b), default=b) if s is not None else b
+            in_force = next((c for x, c in reversed(s.clefs) if x < first_x), s.clef) if s is not None else None
+            new_clef = in_force if in_force in CLEF and in_force != clef else None
             if number == 1 or new_key is not None or (fresh and fresh != time) or new_clef:
                 at = _add(e, "attributes")
                 if number == 1:
@@ -249,6 +254,8 @@ def _part(part: ET.Element, name: str, systems: list, doubles: dict, changes: di
                     q = _add(at, "clef")
                     _add(q, "sign", CLEF[clef][0])
                     _add(q, "line", CLEF[clef][1])
+                    if clef == "G8":  # the tenor's G clef: it sounds an octave lower
+                        _add(q, "clef-octave-change", -1)
             if begins or any(abs(x - a) <= 20 and kind in ("start", "both") for x, kind in signs):
                 bar = _add(e, "barline", location="left")
                 _add(bar, "bar-style", "heavy-light")

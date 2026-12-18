@@ -9,10 +9,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from caesura_analysis.score import symbols
 from caesura_analysis.score.layout import PageMap, StaffMap
 
 # the note on the first line of the staff, counted in steps from C0 (7 steps to an octave)
-TOP_LINE = {"G": 5 * 7 + 3, "F": 3 * 7 + 5, "C": 4 * 7 + 4, "C4": 4 * 7 + 2, "C1": 5 * 7 + 1}
+# the tenor's G clef ("G8") is read as written, like a G clef: that it sounds an octave lower is said in MusicXML
+TOP_LINE = {"G": 5 * 7 + 3, "G8": 5 * 7 + 3, "F": 3 * 7 + 5, "C": 4 * 7 + 4, "C4": 4 * 7 + 2, "C1": 5 * 7 + 1}
 SEMITONES = [0, 2, 4, 5, 7, 9, 11]  # C D E F G A B
 SHARPS = [3, 0, 4, 1, 5, 2, 6]  # F C G D A E B, as steps
 TUNING = {"do": 0, "c": 0, "re": 2, "d": 2, "mi": 4, "e": 4, "fa": 5, "f": 5, "sol": 7, "g": 7, "la": 9, "a": 9,
@@ -54,26 +56,26 @@ def written(s: StaffMap, bars: list[tuple[int, int]]) -> list[tuple[int, float, 
     altered = {step: 0 for step in range(7)}
     for step in (SHARPS[:s.key] if s.key > 0 else SHARPS[::-1][:-s.key]):
         altered[step] = 1 if s.key > 0 else -1
-    marks = [(q.box[2], q.kind, _mark_height(q.kind, q.box)) for q in s.symbols if q.kind in ALTERS]
+    sp = s.spacing
+    owned: dict[int, str] = {}  # each accidental belongs to one head: the one right after it, at its height
+    for x, kind, y in sorted((q.box[2], q.kind, symbols.mark_height(q)) for q in s.symbols if q.kind in ALTERS):
+        near = [(abs(y - n.y) / sp + 0.25 * (n.x - x) / sp, id(n)) for n in s.noteheads
+                if 0 < n.x - x <= 2.2 * sp and abs(y - n.y) <= 0.6 * sp]
+        if near:
+            owned[min(near)[1]] = kind
     out = []
     for k, (x0, x1) in enumerate(bars):
         local: dict[int, int] = {}  # accidentals hold until the barline, for their own height
         inside = sorted((n for n in s.noteheads if x0 <= n.x < x1), key=lambda n: n.x)
-        pending = sorted(m for m in marks if x0 - s.spacing <= m[0] < x1)
         for n in inside:
-            place = round((n.y - s.top) / (s.spacing / 2))
-            for x, kind, y in pending:
-                if 0 < n.x - x <= 2.2 * s.spacing and abs(y - n.y) <= 0.6 * s.spacing:
-                    local[place] = ALTERS[kind]
-            step = TOP_LINE[s.clef] - place
+            place = round((n.y - s.top) / (sp / 2))
+            if id(n) in owned:
+                local[place] = ALTERS[owned[id(n)]]
+            clef = next((name for x, name in reversed(s.clefs) if x <= n.x), s.clef)  # a clef inside the staff
+            step = TOP_LINE.get(clef, TOP_LINE[s.clef]) - place
             alter = local.get(place, altered[step % 7])
             out.append((k, (n.x - x0) / max(1, x1 - x0), step, alter, n.kind))
     return out
-
-
-def _mark_height(kind: str, box: tuple[int, int, int, int]) -> float:
-    """The line or space an accidental stands on: a flat's is in its belly, low in its box."""
-    return box[1] + (0.72 if kind == "flat" else 0.5) * (box[3] - box[1])
 
 
 def spans(pm: PageMap) -> list[tuple[int, list[StaffMap], list[tuple[int, int]]]]:

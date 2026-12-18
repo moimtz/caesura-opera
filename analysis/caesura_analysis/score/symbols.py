@@ -7,8 +7,11 @@
 4. Noteheads are ovals one space high. Context decides: a filled head always has a stem at its side; a hollow one
    with a stem is a half note and without it a whole note; slanted strokes across a stem, or over a whole note, are a
    tremolo; beams are set apart first, so their corners are not heads; a head split by a ledger line is one head;
-   and every head must look like the font's head of its kind.
-5. Barlines cross the whole system: a vertical line on one staff only is a stem.
+   and every head must look much like the font's head of its kind: tremolo strokes, short beams, rests and flags
+   come close, but not that close.
+5. An accidental often touches its note, a slur or a ledger line, so it is not alone: it is then sought from each
+   head, just left of it, with the head's line through its middle.
+6. Barlines cross the whole system: a vertical line on one staff only is a stem.
 """
 
 from __future__ import annotations
@@ -58,6 +61,7 @@ class Head:
     x: int
     y: int
     kind: str  # "filled" | "half" | "whole"
+    like: float = 1.0  # likeness with the font's head of its kind
 
 
 # ------------------------------------------------------------------------------------------------ staff lines
@@ -177,6 +181,8 @@ def _in_place(kind: str, box: tuple[int, int, int, int], s) -> bool:
 # ------------------------------------------------------------------------------------------------ notes
 
 LIKE_BLACK, LIKE_HOLLOW = 0.45, 0.5  # least likeness with the font's head
+LIKE_SURE = 0.68  # a head this like the font's is one on any page
+BELOW_PAGE = 0.2  # and how far below the usual likeness of the page's black heads a head may be
 LIKE_STROKES = 0.58  # and with its tremolo strokes
 REACH = 7.0  # spaces above and below a staff where its notes are sought: their ledger lines tell which are its own
 
@@ -416,6 +422,99 @@ def _like_head(patch_of, x: float, y: float, kind: str, sp: float) -> float:
     return best
 
 
+_ACCIDENTALS = {"flat": 0xE260, "natural": 0xE261, "sharp": 0xE262}
+LIKE_ACCIDENTAL = 0.65  # least likeness with the font's accidental
+
+
+def accidentals(clean: np.ndarray, s, heads: list[Head], known: list[Symbol]) -> list[Symbol]:
+    """The accidentals before the heads that were not found standing alone: one often touches its note, a slur, a
+    beam or a ledger line. Each is sought where it has to be: just left of a head, with the head's line through its
+    middle (through the belly of a flat)."""
+    from caesura_analysis.score.header import _picture
+
+    sp = s.spacing
+    y0, y1 = max(0, int(s.top - (REACH + 3) * sp)), min(clean.shape[0], int(s.bottom + (REACH + 3) * sp))
+    region = ndimage.binary_closing(clean[y0:y1, s.left:s.right + 1], structure=np.ones((3, 1)))
+    for n in heads:  # a neighbour's head is no accidental
+        region[max(0, int(n.y - y0 - 0.45 * sp)):int(n.y - y0 + 0.45 * sp),
+               max(0, int(n.x - s.left - 0.55 * sp)):int(n.x - s.left + 0.55 * sp)] = False
+    ink = ndimage.gaussian_filter(region.astype(np.float32), 0.08 * sp)
+    glyphs = []
+    for kind, code in _ACCIDENTALS.items():
+        for k in (0.95, 1.05):
+            picture, origin = _picture((code,), max(6, int(round(sp * k))))
+            rows, cols = np.flatnonzero((picture > 0.3).any(axis=1)), np.flatnonzero((picture > 0.3).any(axis=0))
+            t = picture - picture.mean()
+            glyphs.append((kind, t, np.linalg.norm(t), origin, (cols[0], rows[0], cols[-1] + 1, rows[-1] + 1)))
+    found: list[Symbol] = []
+    for n in heads:
+        if any(q.kind in ALTERATIONS and 0 < n.x - q.box[2] <= 2.4 * sp and abs(mark_height(q) - n.y) <= 0.6 * sp
+               for q in known + found):
+            continue
+        best = (LIKE_ACCIDENTAL, "", (0, 0, 0, 0))
+        for kind, t, norm, origin, (c0, r0, c1, r1) in glyphs:
+            h, w = t.shape
+            reach = max(1, int(0.25 * sp))
+            top = int(n.y - y0) - origin - reach
+            # the right edge of its ink between 2.4 and 0.45 spaces left of the head's middle
+            left = int(n.x - s.left - 2.4 * sp) - c1
+            right = int(n.x - s.left - 0.45 * sp) - c1
+            if top < 0 or left < 0 or top + h + 2 * reach > ink.shape[0] or right <= left:
+                continue
+            piece = ink[top:top + h + 2 * reach, left:right + w]
+            windows = np.lib.stride_tricks.sliding_window_view(piece, (h, w))
+            mean = windows.mean(axis=(2, 3))
+            power = np.sqrt(np.maximum((windows ** 2).sum(axis=(2, 3)) - mean ** 2 * h * w, 1e-6))
+            score = np.einsum("ijkl,kl->ij", windows, t) / (power * norm + 1e-6)
+            i, j = np.unravel_index(int(np.argmax(score)), score.shape)
+            if score[i, j] > best[0]:
+                x, y = s.left + left + int(j), y0 + top + int(i)
+                best = (float(score[i, j]), kind, (int(x + c0), int(y + r0), int(x + c1), int(y + r1)))
+        if best[1]:
+            found.append(Symbol(best[1], best[2], round(best[0], 2)))
+    return found
+
+
+ALTERATIONS = ("flat", "natural", "sharp", "double_sharp")
+
+
+def keep_likely(staves) -> None:
+    """Each engraving draws its heads its own way, so how much a head must look like the font's is measured on the page:
+    tremolo strokes, short beams, rests and flags come close to a head, but less than the page's own heads do."""
+    likes = sorted(n.like for s in staves for n in s.noteheads if n.kind == "filled")
+    if len(likes) < 30:
+        return
+    usual = likes[len(likes) // 2]
+    black = min(LIKE_SURE, max(LIKE_BLACK, usual - BELOW_PAGE))
+    hollow = max(LIKE_HOLLOW, black - 0.07)
+    for s in staves:
+        s.noteheads = [n for n in s.noteheads if n.like >= (black if n.kind == "filled" else hollow)]
+
+
+def mark_height(q: Symbol) -> float:
+    """The line or space an accidental stands on: a flat's is in its belly, low in its box."""
+    return q.box[1] + (0.72 if q.kind == "flat" else 0.5) * (q.box[3] - q.box[1])
+
+
+
+
+def _without_ledgers(region: np.ndarray, s, y0: int) -> np.ndarray:
+    """The picture around a staff without its ledger lines: what is thin and lies where a ledger line has to be (a
+    whole number of spaces above or below the staff). A head on a ledger line then looks like a head."""
+    sp = s.spacing
+    out = region.copy()
+    runs = _runs(region)
+    thin = max(2, int(round(0.3 * sp)))
+    reach = max(1, int(round(0.15 * sp)))
+    for k in range(1, int(REACH) + 1):
+        for line in (s.top - k * sp, s.bottom + k * sp):
+            r = int(round(line - y0))
+            a, b = max(0, r - reach), min(out.shape[0], r + reach + 1)
+            if b > a:
+                out[a:b] &= ~(runs[a:b] <= thin)
+    return out
+
+
 def noteheads(clean: np.ndarray, dark: np.ndarray, s, symbols: list[Symbol], start: int, barlines=()) -> list[Head]:
     """The heads on a staff and its ledger lines, from `start` (after the clef and key)."""
     sp = s.spacing
@@ -429,6 +528,7 @@ def noteheads(clean: np.ndarray, dark: np.ndarray, s, symbols: list[Symbol], sta
             region[max(0, t - y0):max(0, b - y0), max(0, l - s.left):max(0, r - s.left)] = False
     stems = _runs(region) >= 2.3 * sp
     region &= ~beams(region, sp)
+    region = _without_ledgers(region, s, y0)  # a head on a ledger line then looks like a head
     solid, holes = _fill_heads(region, dark[y0:y1, s.left:s.right + 1], sp)
     heads: list[Head] = []
 
@@ -451,9 +551,10 @@ def noteheads(clean: np.ndarray, dark: np.ndarray, s, symbols: list[Symbol], sta
 
     for x0, x1, a, b in _ovals(region, sp):  # black ovals: notes only when a stem leaves from their side
         y = (a + b) // 2
-        if _stem(stems, x0, x1, y, sp) == "side" and allowed(x0, x1, y) \
-                and _like_head(patch_of, (x0 + x1) / 2, y, "filled", sp) >= LIKE_BLACK:
-            heads.append(Head(s.left + (x0 + x1) // 2, y0 + y, "filled"))
+        if _stem(stems, x0, x1, y, sp) == "side" and allowed(x0, x1, y):
+            like = _like_head(patch_of, (x0 + x1) / 2, y, "filled", sp)
+            if like >= LIKE_BLACK:
+                heads.append(Head(s.left + (x0 + x1) // 2, y0 + y, "filled", round(like, 3)))
     filled = list(heads)
     for x0, x1, a, b in _ovals(solid, sp):  # ovals that only appear when the holes are filled
         x, y = (x0 + x1) // 2, (a + b) // 2
@@ -467,8 +568,10 @@ def noteheads(clean: np.ndarray, dark: np.ndarray, s, symbols: list[Symbol], sta
         if any(abs(s.left + x - o.x) < 1.6 * sp and abs(y0 + y - o.y) < 4.5 * sp for o in filled):
             continue
         kind = "half" if _stem(stems, x0, x1, y, sp) == "side" else "whole"
-        if (kind == "half" or (x1 - x0) / sp >= 1.15) and _like_head(patch_of, x, y, kind, sp) >= LIKE_HOLLOW:
-            heads.append(Head(s.left + x, y0 + y, kind))
+        if kind == "half" or (x1 - x0) / sp >= 1.15:
+            like = _like_head(patch_of, x, y, kind, sp)
+            if like >= LIKE_HOLLOW:
+                heads.append(Head(s.left + x, y0 + y, kind, round(like, 3)))
     heads.sort(key=lambda q: (q.x, q.y))
     out: list[Head] = []
     for q in heads:  # one head cut in two by a ledger line

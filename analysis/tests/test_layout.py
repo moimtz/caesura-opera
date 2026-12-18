@@ -201,3 +201,8 @@ def test_a_staff_that_took_a_beam_for_a_line_is_laid_again_with_the_page_spacing
     dark[150:153] = 1.0  # the beam
     tops = [(20, 52), (70, 102), (120, 152), (151, 192)]
     assert pages._even(tops, thin, dark)[-1] == (160, 192)
+
+
+def test_the_names_of_the_notes_to_check():
+    from caesura_analysis.score import check
+    assert check.name(4 * 7, 0) == "Do4" and check.name(4 * 7 + 6, -1) == "Si♭4" and check.name(5 * 7 + 3, 1) == "Fa♯5"
