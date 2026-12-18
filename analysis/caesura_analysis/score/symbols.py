@@ -178,6 +178,7 @@ def _in_place(kind: str, box: tuple[int, int, int, int], s) -> bool:
 
 LIKE_BLACK, LIKE_HOLLOW = 0.45, 0.5  # least likeness with the font's head
 LIKE_STROKES = 0.58  # and with its tremolo strokes
+REACH = 7.0  # spaces above and below a staff where its notes are sought: their ledger lines tell which are its own
 
 
 def _oval(width: float, height: float) -> np.ndarray:
@@ -201,7 +202,8 @@ def _fill_heads(region: np.ndarray, printed: np.ndarray, sp: float) -> tuple[np.
             h, w = (sl[0].stop - sl[0].start) / sp, (sl[1].stop - sl[1].start) / sp
             if h <= 1.0 and 0.15 <= w <= 1.3:
                 part = holes[sl] == k
-                if part.sum() >= 0.04 * sp * sp:
+                # the hole of a head is an oval; a square between two lines and two stems is not
+                if part.sum() >= 0.04 * sp * sp and part.mean() <= 0.88:
                     filled[sl] |= part
     # the erased line leaves a slit through the head: closed
     slit = max(3, int(round(0.35 * sp)))
@@ -417,7 +419,7 @@ def _like_head(patch_of, x: float, y: float, kind: str, sp: float) -> float:
 def noteheads(clean: np.ndarray, dark: np.ndarray, s, symbols: list[Symbol], start: int, barlines=()) -> list[Head]:
     """The heads on a staff and its ledger lines, from `start` (after the clef and key)."""
     sp = s.spacing
-    y0, y1 = max(0, int(s.top - 4.5 * sp)), min(clean.shape[0], int(s.bottom + 4.5 * sp))
+    y0, y1 = max(0, int(s.top - REACH * sp)), min(clean.shape[0], int(s.bottom + REACH * sp))
     region = ndimage.binary_closing(clean[y0:y1, s.left:s.right + 1], structure=np.ones((3, 1)))
     for x in barlines:
         region[:, max(0, int(x - s.left - 0.35 * sp)):max(0, int(x - s.left + 0.35 * sp))] = False

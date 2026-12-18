@@ -186,3 +186,18 @@ def test_a_head_between_two_staves_belongs_to_where_its_ledger_lines_lead():
     lower.noteheads = [Head(301, 220 - 2 * sp, "filled")]
     layout._own_heads([upper, lower], clean)
     assert not upper.noteheads and len(lower.noteheads) == 1
+
+
+def test_a_staff_that_took_a_beam_for_a_line_is_laid_again_with_the_page_spacing():
+    """Rows of a page at half size: three staves 8 apart, and one whose first "line" was a thick beam 2 rows above it."""
+    rows = 200
+    thin, dark = np.zeros(rows), np.zeros(rows)
+    for top in (20, 70, 120):
+        for k in range(5):
+            thin[top + 8 * k] = dark[top + 8 * k] = 1.0
+    for k in range(5):  # the fourth staff, its lines half hidden by beams
+        thin[160 + 8 * k] = 0.4
+        dark[160 + 8 * k] = 1.0
+    dark[150:153] = 1.0  # the beam
+    tops = [(20, 52), (70, 102), (120, 152), (151, 192)]
+    assert pages._even(tops, thin, dark)[-1] == (160, 192)

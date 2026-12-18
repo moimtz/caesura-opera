@@ -245,15 +245,17 @@ def _off(s: StaffMap, y: float) -> float:
     return max(s.top - y, y - s.bottom, 0) / s.spacing
 
 
-def _beyond(clean: np.ndarray, s: StaffMap, x: float, y: float) -> bool:
+def _beyond(clean: np.ndarray, s: StaffMap, x: float, y: float, other: StaffMap) -> bool:
     """Whether a ledger line lies past a head, on the side away from a staff: the ledger lines of a note go from it to its
-    own staff, so then the note is not this staff's."""
+    own staff, so then the note is not this staff's. The lines of the other staff are no ledger lines."""
     if s.top <= y <= s.bottom:
         return False
     sp, way = s.spacing, (1 if y > s.bottom else -1)
     a, b = max(0, int(x - 0.9 * sp)), int(x + 0.9 * sp)
     for off in (0.5, 1.0):
         row = y + way * off * sp
+        if other.top - 0.3 * other.spacing <= row <= other.bottom + 0.3 * other.spacing:
+            continue
         band = clean[max(0, int(row - 0.2 * sp)):int(row + 0.2 * sp) + 1, a:b]
         if band.size and band.mean(axis=1).max() >= 0.8:
             return True
@@ -271,7 +273,7 @@ def _own_heads(staves: list[StaffMap], clean: np.ndarray) -> None:
         for i, p in enumerate(a.noteheads):
             for j, q in enumerate(b.noteheads):
                 if abs(p.x - q.x) < near and abs(p.y - q.y) < near:
-                    not_a, not_b = _beyond(clean, a, p.x, p.y), _beyond(clean, b, q.x, q.y)
+                    not_a, not_b = _beyond(clean, a, p.x, p.y, b), _beyond(clean, b, q.x, q.y, a)
                     to_b = not_a if not_a != not_b else _off(a, p.y) > _off(b, q.y)
                     (lost_a if to_b else lost_b).add(i if to_b else j)
         a.noteheads = [p for i, p in enumerate(a.noteheads) if i not in lost_a]

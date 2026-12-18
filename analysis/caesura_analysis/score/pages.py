@@ -168,6 +168,7 @@ def staves(pdf: str, page: int, dpi: int = 300) -> list[Staff]:
             i += 1
     if tops:
         tops += _hidden_staves(row_fill, tops)
+        tops = _even(tops, thin_fill, row_fill)
     found: list[Staff] = []
     scale = dpi / 150
     for top, bottom in sorted(tops):
@@ -196,6 +197,34 @@ def exact(s: Staff, dark: np.ndarray) -> Staff:
         found.append(float(np.average(ys[line], weights=fill[line])))
     top, bottom = int(round(found[0])), int(round(found[1]))
     return Staff(top, bottom, s.left, s.right) if abs((bottom - top) / 4 - sp) < 0.15 * sp else s
+
+
+def _even(tops: list[tuple[int, int]], thin_fill: np.ndarray, row_fill: np.ndarray) -> list[tuple[int, int]]:
+    """The staves of a page have one size. One wider or narrower took a beam for a line, or lost one: its five lines are
+    laid again with the page's own spacing where they are fullest (thin and dark both count: a beam along a line hides how
+    thin it is)."""
+    if len(tops) < 3:
+        return tops
+    size = float(np.median([b - t for t, b in tops]))
+    out = []
+    for top, bottom in tops:
+        if abs((bottom - top) - size) <= 1.5:
+            out.append((top, bottom))
+            continue
+        best, at = (-1.0, -1.0), top
+        for t in range(int(top - 0.5 * size), int(top + 0.5 * size) + 1):
+            rows = [round(t + k * size / 4) for k in range(5)]
+            if rows[0] < 1 or rows[-1] + 2 > len(thin_fill):
+                continue
+            if any(t <= b + 2 and rows[-1] >= a - 2 for a, b in tops if (a, b) != (top, bottom)):
+                continue  # on the lines of another staff
+            fill = [float(thin_fill[y - 1:y + 2].max()) for y in rows]
+            dark = [float(row_fill[y - 1:y + 2].max()) for y in rows]
+            exact = float(sum(thin_fill[y] + row_fill[y] for y in rows))  # a tie: the lines fall on the rows themselves
+            if min(dark) > 0.3 and (sum(fill) + sum(dark), exact) > best:
+                best, at = (sum(fill) + sum(dark), exact), t
+        out.append((at, int(round(at + size))) if best[0] >= 0 else (top, bottom))
+    return out
 
 
 def _hidden_staves(row_fill: np.ndarray, known: list[tuple[int, int]]) -> list[tuple[int, int]]:
