@@ -81,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
     mx.add_argument("--language", default="it", help="the sung one")
     mx.add_argument("--out", type=Path)
     mx.add_argument("--pages", default="", help="1-based pages, to try a passage: 80-90,120")
+    ca = sub.add_parser("catalogue", help="the page of every musical symbol the reader knows")
+    ca.add_argument("--out", type=Path)
     so = sub.add_parser("sound")
     so.add_argument("score", type=Path)
     so.add_argument("--bars", default="", help="from 1: 120-160")
@@ -158,6 +160,10 @@ def main(argv: list[str] | None = None) -> int:
 
         print(auto.musicxml_of(str(args.pdf), args.out or REPO_ROOT / "data" / "analysis" / args.pdf.stem / f"{args.pdf.stem}.mxl",
                                args.language, only=_page_list(args.pages) if args.pages else None))
+    elif args.command == "catalogue":
+        from caesura_analysis.score import catalogue
+
+        print(catalogue.write(args.out or REPO_ROOT / "data" / "analysis" / "catalogue.html"))
     elif args.command == "sound":
         from caesura_analysis.score import sound
 

@@ -14,6 +14,8 @@ analysis/
 │   │                        table of contents; headnet.py finds black heads with a small network (models/heads.onnx);
 │   │                        proofread.py corrects it by rules, wording.py mends the sung text, terms.py is the
 │   │                        glossary, musicxml.py writes it all, report.py shows it as a page, sound.py lets you hear it
+│   │                        catalogue.py knows every symbol (shared/data/symbols.json over SMuFL): what it means, where it
+│   │                        sits, what it is taken for; `python -m caesura_analysis catalogue` draws it as a page
 │   ├── form/                from MusicXML to the form of a piece, wherever the file comes from: reader, similarity (the piece
 │   │                        compared with itself), signs and evidence (reasons to divide), sonata, analyse (the tree), report
 │   └── tasks/
@@ -81,4 +83,6 @@ Each task adds its packages to `requirements.txt` in the phase that brings it.
 The score reader is compared with, and takes ideas from, [homr](https://github.com/liebharc/homr) (a network that reads one staff at
 a time) and [PartiScan](https://github.com/flog426369/PartiScan) (full orchestral scores). Neither is part of this project: they
 are run apart, only to measure. The test pages are engraved with [Verovio](https://www.verovio.org). The idea of finding heads as
-the peaks of a map of centres comes from CenterNet (Zhou, Wang and Krähenbühl, "Objects as Points", 2019).
+the peaks of a map of centres comes from CenterNet (Zhou, Wang and Krähenbühl, "Objects as Points", 2019). The symbols are those of
+[SMuFL](https://w3c-cg.github.io/smufl/latest/) (W3C Music Notation Community Group), grouped as the palettes of
+[MuseScore Studio](https://musescore.org) group them.
