@@ -13,10 +13,11 @@ import json
 import zipfile
 from collections import Counter
 from collections.abc import Callable
+from fractions import Fraction
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from caesura_analysis.score import music, pitches, terms
+from caesura_analysis.score import music, pitches, rhythm, terms
 from caesura_analysis.score.changes import Change
 from caesura_analysis.score.instruments import UNKNOWN
 from caesura_analysis.score.layout import PageMap, StaffMap
@@ -27,8 +28,8 @@ BEATS = {"C": (4, 4), "C|": (2, 2)}
 STEPS = "CDEFGAB"
 SEMITONES = [0, 2, 4, 5, 7, 9, 11]
 CLEF = {"G": ("G", 2), "G8": ("G", 2), "F": ("F", 4), "C": ("C", 3), "C4": ("C", 4), "C1": ("C", 1)}
-LENGTH = {"whole": 4 * DIVISIONS, "half": 2 * DIVISIONS, "filled": DIVISIONS}  # the most that each head may last
 TYPES = [(32, "whole"), (16, "half"), (8, "quarter"), (4, "eighth"), (2, "16th"), (1, "32nd")]
+NAMES = dict(TYPES)
 DOCTYPE = '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n'
 
 
@@ -57,15 +58,6 @@ def _sounding(step: int, alter: int, shift: int) -> tuple[str, int, int]:
     if pc in SEMITONES:
         return STEPS[SEMITONES.index(pc)], 0, octave
     return STEPS[SEMITONES.index(pc - 1)], 1, octave
-
-
-def _onsets(notes: list[tuple[float, int, int, str]], room: int, first: float) -> dict[int, list[tuple[int, int, str]]]:
-    """The notes of a bar by where they stand in it: `first` is where the first one of the system stands."""
-    out: dict[int, list[tuple[int, int, str]]] = {}
-    for place, step, alter, kind in notes:
-        at = int(round((place - first) / max(0.05, 0.97 - first) * room / 2)) * 2
-        out.setdefault(min(room - 2, max(0, at)), []).append((step, alter, kind))
-    return out
 
 
 def _pieces(length: int) -> list[tuple[int, str]]:
@@ -103,15 +95,13 @@ def _lyric(note: ET.Element, text: str) -> None:
     _add(e, "text", text)
 
 
-def _write_notes(measure: ET.Element, notes: dict[int, list], room: int, shift: int, lyric: str | None) -> None:
-    at = 0
-    starts = sorted(notes)
-    for start, after in zip(starts, [*starts[1:], room]):
-        if start > at:
-            _rest(measure, start - at)
-        chord = {(_sounding(step, alter, shift)): kind for step, alter, kind in notes[start]}
-        length = min(after - start, max(LENGTH[k] for k in chord.values()))
-        pieces = _pieces(length)[:1]  # a tie would say more than is known
+def _write_events(measure: ET.Element, events: list[rhythm.Event], shift: int, lyric: str | None) -> None:
+    for e in events:
+        size = int(e.length * DIVISIONS)
+        if e.rest:
+            _rest(measure, size)
+            continue
+        chord = {(_sounding(n.step, n.alter, shift)): n.head.kind for n in e.notes}
         for k, (letter, alter, octave) in enumerate(chord):
             n = _add(measure, "note")
             if k:
@@ -121,15 +111,12 @@ def _write_notes(measure: ET.Element, notes: dict[int, list], room: int, shift: 
             if alter:
                 _add(p, "alter", alter)
             _add(p, "octave", octave)
-            _add(n, "duration", pieces[0][0])
-            _add(n, "voice", 1)
-            _add(n, "type", pieces[0][1])
+            _add(n, "duration", size)
+            _add(n, "voice", e.voice)
+            _add(n, "type", NAMES[size])
             if not k and lyric:
                 _lyric(n, lyric)
                 lyric = None
-        at = start + pieces[0][0]
-    if at < room:
-        _rest(measure, room - at, lyric)
 
 
 def build(maps: list[PageMap], doubles: dict[int, list[tuple[int, int]]], changes: dict[int, list[Change]], title: str = "",
@@ -215,8 +202,7 @@ def _part(part: ET.Element, name: str, systems: list, doubles: dict, changes: di
         if s is not None and s.clef == "G8":  # written as in a G clef, sounding an octave lower
             found = [(bar, place, step - 7, alter, kind) for bar, place, step, alter, kind in found]
         shift = pitches.tuning(s.tuned_in) if s is not None else 0
-        every = [p for q in staves for p in (n[1] for n in pitches.written(q, edges))] if s is not None else []
-        start = min(0.12, sorted(every)[len(every) // 50]) if every else 0.05
+        start = rhythm.first_place([w for q in staves for w in pitches.written(q, edges)]) if s is not None else 0.05
         sung = _sung_of(m, s, edges) if s is not None and sings else {}
         for k, (a, b) in enumerate(edges):
             number += 1
@@ -271,9 +257,10 @@ def _part(part: ET.Element, name: str, systems: list, doubles: dict, changes: di
                 _add(_add(d, "direction-type"), "words", text, id=f"{kind}-{number}-{len(e)}")
             up, down = beats(time)
             room = 4 * DIVISIONS * up // down
-            notes = [(place, step, alter, kind) for bar, place, step, alter, kind in found if bar == k]
+            notes = [f for f in found if f[0] == k]
             if notes:
-                _write_notes(e, _onsets(notes, room, start), room, shift, sung.get(k))
+                events = rhythm.bar(rhythm.heads_of(s, a, b), notes, Fraction(room, DIVISIONS), start)
+                _write_events(e, events, shift, sung.get(k))
             else:
                 n = _add(e, "note")
                 _add(n, "rest", measure="yes")

@@ -38,3 +38,27 @@ python valnet.py held-out-pages ../caesura_analysis/score/models/heads.onnx   # 
 
 On held-out pages it finds 96 % of black heads, and among stuck-together heads (seconds, dense chords) it is far better
 than the rules. It is still weak on what it saw seldom: hollow heads and flats. Those are left to the rules for now.
+
+## Benchmarks
+
+`bench.py` engraves any score in Humdrum **kern with Verovio, degrades it like a scan, and writes the whole truth beside
+the PDF: every head with its pitch (`<name>.json`), and every measure, note, chord and rest with its written value, dots,
+tuplet, grace, onset in the bar and length in quarter notes (`<name>.rhythm.json`). Durations come from Verovio's MEI; a
+measure whose voices do not add up to its metre is marked irregular and left out.
+
+`rhythmkern.py` writes random scores that are hard in rhythm: eight metres, dotted and double-dotted values, triplets of
+three sizes, rests of every length, whole-bar rests, ties across the barline, grace notes and two voices in one staff.
+
+`valrhythm.py` measures the reader against those truths: notes found, length and onset right, rests read, bars wholly
+right, and bars whose reading adds up to the metre with nothing made up. With `--sums` it takes only that last measure, on
+any PDF: that is the one that needs no truth.
+
+```
+python rhythmkern.py rhythm-kern 0 20
+python bench.py rhythm-kern/rhythm000.krn rhythm/rhythm000.pdf 0 3 30 0      # first page, pages, scale, seed
+python valrhythm.py rhythm                                                    # with the reader's environment
+python valrhythm.py --sums score.pdf 150 152
+```
+
+Published scores (for example the Haydn symphonies in Humdrum, whose licence does not allow sharing them) are engraved and
+measured only on one's own machine; neither they nor their pages go in this repository.

@@ -13,7 +13,8 @@ analysis/
 │   ├── score/               from the picture to the notes: pages, layout, headers, symbols, repeats, OCR, lyrics, instruments,
 │   │                        table of contents; headnet.py finds black heads with a small network (models/heads.onnx);
 │   │                        proofread.py corrects it by rules, wording.py mends the sung text, terms.py is the
-│   │                        glossary, musicxml.py writes it all, report.py shows it as a page, sound.py lets you hear it
+│   │                        glossary, rhythm.py says how long each note lasts, musicxml.py writes it all, report.py
+│   │                        shows it as a page, sound.py lets you hear it
 │   │                        catalogue.py knows every symbol (shared/data/symbols.json over SMuFL): what it means, where it
 │   │                        sits, what it is taken for; `python -m caesura_analysis catalogue` draws it as a page
 │   ├── form/                from MusicXML to the form of a piece, wherever the file comes from: reader, similarity (the piece
@@ -23,7 +24,7 @@ analysis/
 │       ├── score_cuts/      cuts with the score: follow (the recording on the score), words (what is heard), places, chooser
 │       │                    (which are cuts, and when), reasons (why), ending (the exact moment), assemble (the names)
 │       └── template_cuts/   the cuts of a recording copied to another one of the same work
-├── omr/                     how the head network is made again: random scores, engraving, training (see omr/README.md)
+├── omr/                     how the head network is made again, and the benchmarks that measure the reader (see omr/README.md)
 └── tests/                   pytest
 ```
 
