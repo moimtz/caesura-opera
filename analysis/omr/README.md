@@ -1,19 +1,25 @@
-# The head-finding network
+# The symbol-finding network
 
-The score reader (`caesura_analysis/score/`) finds black noteheads with a small U-Net, staff by staff
-(`score/headnet.py`); hollow heads, accidentals and everything else are still read by rules. The model is
-`caesura_analysis/score/models/heads.onnx` (about 1.5 MB). Without it, or without `onnxruntime`, the rules read the heads
-as before.
+The score reader (`caesura_analysis/score/`) finds noteheads with a small U-Net, staff by staff (`score/headnet.py`). The
+network gives one map of likely centres for each of 22 kinds of symbol (`gentrain.CLASSES`): black, half, whole and
+breve heads, grace heads, sharps, flats and naturals, rests from whole to 32nd, augmentation dots, flags of one to three
+strokes, tremolo strokes of one to three, and the 3 of triplets. The reader takes its black and grace heads; hollow
+heads, accidentals and everything else are still read by rules, and the other maps are there for the rhythm. The model
+is `caesura_analysis/score/models/heads.onnx` (about 1.6 MB). Without it, or without `onnxruntime`, the rules read the
+heads as before. `CAESURA_HEADNET_MODEL` names another model file, to compare two.
 
 ## What it was trained on
 
-Only random scores written for the purpose (`varkern.py`): no published music, so the weights carry no one's work. Each
-score is engraved by [Verovio](https://www.verovio.org) in one of four SIL Open Font License music fonts (Leipzig, Bravura,
-Gootville, Leland), then blurred, given noise, thinned or thickened and made black and white, like a scan.
+Only random scores written for the purpose (`varkern.py`, and `rhythmkern.py` for hard rhythms, with breves and
+staccato dots): no published music, so the weights carry no one's work. Each score is engraved by
+[Verovio](https://www.verovio.org) in one of four SIL Open Font License music fonts (Leipzig, Bravura, Gootville,
+Leland), with tremolos added to some notes, then blurred, given noise, thinned or thickened and made black and white,
+like a scan. The centre of each symbol is the centre of its glyph's box in the font.
 
 ## Making it again
 
-The tools need their own environment (they are not part of the reader):
+The tools need their own environment (they are not part of the reader). With an NVIDIA graphics card, take torch from
+the CUDA index instead (`cu126` still covers older cards):
 
 ```
 uv venv --python 3.12 omr-venv
@@ -25,19 +31,23 @@ uv pip install --python omr-venv onnx onnxscript onnxruntime
 Then, from `analysis/omr/`:
 
 ```
-python gentrain.py pages 2000 250          # 250 random scores, up to 3 pages each, with the truth of every head
-python strips.py pages strips.npz          # each staff as a strip of 10 pixels a space
-python trainnet.py strips.npz heads 120    # two hours on a laptop's processor
+python gentrain.py pages 2000 900          # 900 random scores, up to 3 pages each, with the centre of every symbol
+python strips.py pages strips              # each staff as a strip of 10 pixels a space (strips.npy, read from disk)
+python trainnet.py strips heads 75 old.pt  # minutes; optionally from an older model's weights
 python export.py heads.pt ../caesura_analysis/score/models/heads.onnx
-python valnet.py held-out-pages ../caesura_analysis/score/models/heads.onnx   # found, missed and false, by kind
+python gentrain.py held 9000 20            # pages it has not seen
+python valnet.py held ../caesura_analysis/score/models/heads.onnx     # found, false and how far off, by kind
 ```
 
-`gentrain.py` with other seeds gives pages it has not seen, for `valnet.py`.
+Windows of the strips are drawn balanced: most are placed on a symbol of a kind chosen at random, so that rare kinds
+(breves, tremolos, whole rests) are seen as often as black heads. On a 2 GB laptop GPU, 75 minutes are about 4 700 steps.
 
 ## What it does well, and not yet
 
-On held-out pages it finds 96 % of black heads, and among stuck-together heads (seconds, dense chords) it is far better
-than the rules. It is still weak on what it saw seldom: hollow heads and flats. Those are left to the rules for now.
+On held-out pages it finds 98 % or more of every kind but the one-stroke tremolo (94 %), within one pixel. Its false
+finds are few, except for the 3 of triplets (the 3 of a time signature looks the same) and naturals. On engraved
+benchmarks and on hand-checked pages of real scores it finds more heads than the first network, which knew only heads and
+accidentals.
 
 ## Benchmarks
 

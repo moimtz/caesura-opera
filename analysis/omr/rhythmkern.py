@@ -22,7 +22,7 @@ COMPOUND = [["4."], ["4", "8"], ["8", "8", "8"], ["8.", "16", "8"], ["16", "16",
             ["16", "16", "8", "8"], ["8", "16", "16", "8"]]
 # what may fill several beats at once (in beats)
 LONG_SIMPLE = {2: [["2"], ["4.", "8"], ["4..", "16"], ["6", "6", "6"], ["8", "4", "8"]], 3: [["2."], ["2", "4"]],
-               4: [["1"], ["2.", "4"], ["2..", "8"]]}
+               4: [["1"], ["2.", "4"], ["2..", "8"]], 8: [["0"]]}  # a breve: only in 4/2
 LONG_COMPOUND = {2: [["2."], ["2", "4"]], 4: [["1."]]}
 WHOLE_REST = {"2/4": "2r", "3/4": "2.r", "4/4": "1r", "2/2": "1r", "3/8": "4.r", "6/8": "2.r", "12/8": "1.r"}
 
@@ -43,6 +43,8 @@ def kp(step: int) -> str:
 
 def _beats(metre: str) -> tuple[int, Fraction, bool]:
     up, down = map(int, metre.split("/"))
+    if metre == "4/2":
+        return 8, Fraction(1), False
     if down == 8 and up % 3 == 0:
         return up // 3, Fraction(3, 2), True
     if metre == "2/2":
@@ -101,11 +103,15 @@ def _beamed(values: list[str], metre: str) -> list[str]:
     return marks
 
 
-def score(seed: int) -> str:
+def score(seed: int, training: bool = False) -> str:
+    """A random score. `training` adds what the benchmark leaves out (4/2 with breves, staccato dots), without changing
+    the scores the benchmark is made of."""
     rng = random.Random(seed)
     staves = rng.randint(2, 7)
     bars = rng.randint(12, 24)
     metre = rng.choice(METRES)
+    if training and rng.random() < 0.12:
+        metre = "4/2"
     clefs = [rng.choice(list(CLEFS)) for _ in range(staves)]
     two = {s for s in range(staves) if rng.random() < 0.3}  # staves with two voices
     key = rng.choice(["", "f#", "b-", "f#c#", "b-e-", "f#c#g#", "b-e-a-"])
@@ -157,7 +163,8 @@ def score(seed: int) -> str:
                 if not steps:
                     token = v
                 else:
-                    token = " ".join(before + v + kp(st) + after + mark for st in steps)
+                    dot = "'" if training and rng.random() < 0.08 and not v.endswith(".") else ""
+                    token = " ".join(before + v + kp(st) + dot + after + mark for st in steps)
                     if not after and rng.random() < 0.04:  # a grace note before it
                         timed.setdefault((at, 0), {})[sp] = "8q" + kp(min(high, steps[-1] + 1))
                 timed.setdefault((at, 1), {})[sp] = token

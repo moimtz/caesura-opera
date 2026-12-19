@@ -24,11 +24,13 @@ from scipy import ndimage
 
 from caesura_analysis.score.symbols import Head, Symbol
 
-MODEL = Path(__file__).parent / "models" / "heads.onnx"
+MODEL = Path(os.environ.get("CAESURA_HEADNET_MODEL") or Path(__file__).parent / "models" / "heads.onnx")  # another, to compare
 SP, HIGH = 10, 18  # pixels a space in the strip, and spaces in its height
 KINDS = ("filled", "half", "whole")
+# (map, kind of head): a model of more classes (omr/gentrain.CLASSES) also has breves and grace heads apart
+HEADS = ((0, "filled"), (1, "half"), (2, "whole"), (6, "whole"), (7, "filled"))
 MARKS = ("sharp", "flat", "natural")
-SURE = 0.35  # least likelihood of a peak to be a head
+SURE = 0.2  # least likelihood of a peak to be a head (measured on benchmarks and hand-checked pages)
 USE = os.environ.get("CAESURA_HEADNET", "1") != "0"
 ACCIDENTALS = os.environ.get("CAESURA_NET_ACCIDENTALS", "0") == "1"  # its accidentals are not good enough yet
 HOLLOW_BY_RULES = os.environ.get("CAESURA_NET_HOLLOW", "0") == "0"  # half and whole notes by the rules
@@ -84,10 +86,11 @@ def read(dark: np.ndarray, s, start: int, barlines=()) -> tuple[list[Head], list
     padded[0, 0, :, :width] = picture
     maps = 1 / (1 + np.exp(-session.run(None, {session.get_inputs()[0].name: padded})[0][0, :, :, :width]))
     heads: list[Head] = []
-    for y, x, channel, value in _peaks(maps[:3]):
+    channels = HEADS[: 5 if maps.shape[0] > max(c for c, _ in HEADS) else 3]
+    for y, x, channel, value in _peaks(maps[[c for c, _ in channels]]):
         px, py = s.left + x / k, top + y / k
         if px >= start and not any(abs(px - line) < 0.4 * s.spacing for line in barlines):
-            heads.append(Head(int(round(px)), int(round(py)), KINDS[channel], value))
+            heads.append(Head(int(round(px)), int(round(py)), channels[channel][1], value))
     marks: list[Symbol] = []
     sp = s.spacing
     for y, x, channel, value in _peaks(maps[3:6]) if maps.shape[0] >= 6 and ACCIDENTALS else []:

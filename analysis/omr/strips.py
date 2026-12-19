@@ -1,4 +1,8 @@
-"""Staff strips at 10 px a space, 18 spaces high, with the heads' centres by kind. Usage: strips.py <pages> <out.npz>"""
+"""Staff strips at 10 px a space, 18 spaces high, with the centre of every mark and its class.
+
+Usage: strips.py <pages folder> <out prefix>
+Writes <out>.npy (every strip side by side, 180 rows, read from disk while training: it is too big for memory),
+<out>.marks.npy (x on that long strip, y, class) and <out>.json (where each strip begins, how wide, and its marks)."""
 
 import json
 import sys
@@ -7,8 +11,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+sys.path.insert(0, str(Path(__file__).parent))
+from gentrain import CLASSES  # noqa: E402
+
 SP, HIGH = 10, 18
-KINDS = {"filled": 0, "half": 1, "whole": 2, "sharp": 3, "flat": 4, "natural": 5}
 
 
 def strip_of(dark: np.ndarray, top: float, bottom: float, left: int = 0, right: int | None = None):
@@ -28,9 +34,14 @@ def strip_of(dark: np.ndarray, top: float, bottom: float, left: int = 0, right: 
 
 
 if __name__ == "__main__":
-    xs, ys = [], []
-    for f in sorted(Path(sys.argv[1]).glob("*.json")):
+    files = sorted(Path(sys.argv[1]).glob("*.json"))
+    out = Path(sys.argv[2])
+    pieces, index, marks_all = [], [], []
+    at = 0
+    for f in files:
         d = json.loads(f.read_text())
+        if "marks" not in d:
+            continue
         dark = np.asarray(Image.open(f.with_suffix(".png")).convert("L")) < 128
         seen = []
         for top, bottom in d["staves"]:  # the engraver gives a staff once for each bar
@@ -38,11 +49,15 @@ if __name__ == "__main__":
                 continue
             seen.append(top)
             img, k, a, left = strip_of(dark, top, bottom)
-            marks = [h[:3] for h in d["heads"]] + d.get("accids", [])
-            pts = [((x - left) * k, (y - a) * k, KINDS[kind]) for x, y, kind in marks if 0 <= (y - a) * k < SP * HIGH]
-            xs.append(img)
-            ys.append(np.array(pts, np.float32).reshape(-1, 3))
-    np.savez_compressed(
-        sys.argv[2], **{f"x{i}": x for i, x in enumerate(xs)}, **{f"y{i}": y for i, y in enumerate(ys)}, n=len(xs)
-    )
-    print(len(xs), "strips", sum(len(y) for y in ys), "heads")
+            pts = [((x - left) * k + at, (y - a) * k, CLASSES.index(kind)) for x, y, kind, _s in d["marks"]
+                   if 0 <= (y - a) * k < SP * HIGH]
+            index.append({"at": at, "width": img.shape[1], "first": len(marks_all), "count": len(pts)})
+            marks_all += pts
+            pieces.append(img)
+            at += img.shape[1]
+    np.save(out.with_suffix(".npy"), np.concatenate(pieces, axis=1))
+    np.save(out.with_suffix(".marks.npy"), np.array(marks_all, np.float32).reshape(-1, 3))
+    out.with_suffix(".json").write_text(json.dumps({"classes": CLASSES, "strips": index}))
+    counts = np.bincount(np.array([m[2] for m in marks_all], int), minlength=len(CLASSES))
+    print(len(index), "strips,", at, "columns")
+    print(", ".join(f"{c} {n}" for c, n in zip(CLASSES, counts)))

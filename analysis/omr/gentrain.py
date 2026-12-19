@@ -1,11 +1,17 @@
-"""Training pages: random scores engraved by Verovio in several music fonts, degraded like scans, at 300 dpi; with every
-head's centre and kind, and every staff. Usage: gentrain.py <out folder> <first seed> <count>"""
+"""Training pages: random scores engraved by Verovio in several music fonts, degraded like scans, at 300 dpi; with the
+centre of every symbol the network learns, and every staff. Usage: gentrain.py <out folder> <first seed> <count>
+
+Even seeds are dense scores (`varkern.py`: chords, seconds, ledger lines, accidentals), odd ones are hard in rhythm
+(`rhythmkern.py` with its training extras: two voices, triplets, dots, rests of every length, grace notes, breves,
+staccato dots that are not augmentation dots). Some notes get tremolo strokes, put in the MEI before engraving.
+A symbol's centre is the centre of its glyph's box, from the font's own metrics."""
 
 import io
 import json
 import random
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -16,22 +22,110 @@ from PIL import Image, ImageFilter
 from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).parent))
-import varkern
+import rhythmkern  # noqa: E402
+import varkern  # noqa: E402
 
-NS = {"s": "http://www.w3.org/2000/svg"}
+SVG = "{http://www.w3.org/2000/svg}"
+HREF = "{http://www.w3.org/1999/xlink}href"
+MEI_NS = "http://www.music-encoding.org/ns/mei"
+MEI = "{%s}" % MEI_NS
 FONTS = ["Leipzig", "Bravura", "Gootville", "Leland"]
-KIND = {"1": "whole", "2": "half", "breve": "whole"}
-ACCID = {"s": "sharp", "f": "flat", "n": "natural"}
-WIDTH = {"sharp": 1.0, "flat": 0.9, "natural": 0.67}  # in spaces
+# what the network finds, by channel; the SMuFL glyphs that are each of them
+CLASSES = ["filled", "half", "whole", "sharp", "flat", "natural", "breve", "grace", "rest_whole", "rest_half",
+           "rest_quarter", "rest_8th", "rest_16th", "rest_32nd", "dot", "flag_1", "flag_2", "flag_3", "tremolo_1",
+           "tremolo_2", "tremolo_3", "tuplet_3"]
+GLYPHS = {"E0A4": "filled", "E0A3": "half", "E0A2": "whole", "E0A0": "breve", "E0A1": "breve", "E262": "sharp",
+          "E260": "flat", "E261": "natural", "E4E3": "rest_whole", "E4E4": "rest_half", "E4E5": "rest_quarter",
+          "E4E6": "rest_8th", "E4E7": "rest_16th", "E4E8": "rest_32nd", "E240": "flag_1", "E241": "flag_1",
+          "E242": "flag_2", "E243": "flag_2", "E244": "flag_3", "E245": "flag_3", "E220": "tremolo_1",
+          "E221": "tremolo_2", "E222": "tremolo_3", "E883": "tuplet_3"}
 
 
 def nums(s):
     return [float(v) for v in re.findall(r"[-\d.]+", s)]
 
 
+@lru_cache(maxsize=None)
+def boxes(font: str) -> dict[str, tuple[float, float]]:
+    """The centre of each glyph's box in a font, in thousandths of an em from its origin (y up). In Verovio's svg a
+    glyph is drawn in those units times its scale (0.72 for a glyph of normal size: an em is four spaces of 180)."""
+    root = ET.parse(Path(verovio.__file__).parent / "data" / f"{font}.xml").getroot()
+    per_em = float(root.get("units-per-em"))
+    out = {}
+    for g in root.iter("g"):
+        x, y, w, h = (float(g.get(k)) for k in ("x", "y", "w", "h"))
+        out[g.get("c")] = ((x + w / 2) * 1000 / per_em, (y + h / 2) * 1000 / per_em)
+    return out
+
+
+def with_tremolos(mei: str, rng: random.Random, share: float) -> str:
+    """Some quarter, half and whole notes and chords of the MEI with 1 to 3 tremolo strokes."""
+    ET.register_namespace("", MEI_NS)
+    root = ET.fromstring(mei)
+    for layer in root.iter(f"{MEI}layer"):
+        for k, child in enumerate(list(layer)):
+            tag = child.tag.replace(MEI, "")
+            if tag not in ("note", "chord") or child.get("grace") or child.get("dur") not in ("4", "2", "1"):
+                continue
+            if rng.random() >= share:
+                continue
+            trem = ET.Element(f"{MEI}bTrem", {"unitdur": rng.choice(["8", "16", "32"])})
+            layer.remove(child)
+            trem.append(child)
+            layer.insert(k, trem)
+    return ET.tostring(root, encoding="unicode")
+
+
+def marks_of(svg: str, font: str) -> tuple[list, list, float, float, list]:
+    """Staves (top, bottom) and marks (x, y, class, staff) in svg units, the viewBox width, the page width in px at 96
+    dpi."""
+    root = ET.fromstring(svg)
+    vb = nums(root.find(f"{SVG}svg").get("viewBox"))
+    width = float(root.get("width")[:-2])
+    margin = root.find(f".//{SVG}g[@class='page-margin']")
+    tx, ty = nums(margin.get("transform"))[:2]
+    box = boxes(font)
+    staves, marks = [], []
+    for st in margin.iter(f"{SVG}g"):
+        if "staff" not in (st.get("class") or "").split():
+            continue
+        lines = [nums(q.get("d"))[1] for q in st.findall(f"{SVG}path")][:5]
+        if len(lines) < 5:
+            continue
+        top, bottom = min(lines) + ty, max(lines) + ty
+        staves.append([top, bottom])
+        index = len(staves) - 1
+        for g in st.iter(f"{SVG}g"):
+            cls = g.get("class") or ""
+            if cls == "dots":
+                for e in g.findall(f"{SVG}ellipse"):
+                    marks.append([float(e.get("cx")) + tx, float(e.get("cy")) + ty, "dot", index])
+                continue
+            if cls not in ("notehead", "accid", "rest", "mRest", "flag", "bTrem", "tupletNum"):
+                continue
+            for u in g.findall(f"{SVG}use"):
+                code = u.get(HREF)[1:5]
+                kind = GLYPHS.get(code)
+                if kind is None:
+                    continue
+                t = u.get("transform")
+                x, y = nums(t)[:2]
+                scale = nums(t[t.index("scale"):])[0] if "scale" in t else 1.0
+                cx, cy = box.get(code, (0.0, 0.0))
+                marks.append([x + tx + cx * scale, y + ty - cy * scale, kind, index, scale])
+    # a black head smaller than the page's usual one is a grace note
+    usual = np.median([m[4] for m in marks if m[2] == "filled"]) if any(m[2] == "filled" for m in marks) else 1.0
+    for m in marks:
+        if m[2] == "filled" and m[4] < 0.9 * usual:
+            m[2] = "grace"
+    marks = [m[:4] for m in marks]
+    return staves, marks, vb[2], width, vb
+
+
 def pages(seed, out):
     rng = random.Random(seed)
     tk = verovio.toolkit()
+    font = rng.choice(FONTS)
     tk.setOptions(
         {
             "pageWidth": 2100,
@@ -40,8 +134,7 @@ def pages(seed, out):
             "adjustPageHeight": False,
             "footer": "none",
             "header": "none",
-            "font": rng.choice(FONTS),
-            "svgAdditionalAttribute": ["note@dur", "staff@n", "accid@accid"],
+            "font": font,
             "pageMarginLeft": 120,
             "pageMarginRight": 80,
             "spacingStaff": rng.choice([4, 5, 7, 9]),
@@ -53,47 +146,20 @@ def pages(seed, out):
             "justifyVertically": False,
         }
     )
-    tk.loadData(varkern.score(seed))
+    kern = varkern.score(seed) if seed % 2 == 0 else rhythmkern.score(seed, training=True)
+    tk.loadData(kern)
+    tremolos = rng.choice([0.0, 0.0, 0.05, 0.15])
+    if tremolos:
+        tk.loadData(with_tremolos(tk.getMEI(), rng, tremolos))
     found = []
     for p in range(1, min(3, tk.getPageCount()) + 1):
         svg = tk.renderToSVG(p)
-        root = ET.fromstring(svg)
-        inner = root.find("s:svg", NS)
-        vb = nums(inner.get("viewBox"))
-        W = float(root.get("width")[:-2])
-        m = root.find(".//s:g[@class='page-margin']", NS)
-        tx, ty = nums(m.get("transform"))[:2]
-        heads, staves, accids = [], [], []
-        for st in m.iter("{%s}g" % NS["s"]):
-            if "staff" not in (st.get("class") or "").split():
-                continue
-            lines = [nums(q.get("d"))[1] for q in st.findall("s:path", NS)][:5]
-            if len(lines) < 5:
-                continue
-            top, bottom = min(lines) + ty, max(lines) + ty
-            staves.append([top, bottom])
-            for nt in st.iter("{%s}g" % NS["s"]):
-                if "note" not in (nt.get("class") or "").split():
-                    continue
-                u = nt.find("s:g[@class='notehead']/s:use", NS)
-                if u is None:
-                    continue
-                x, y = nums(u.get("transform"))[:2]
-                heads.append([x + tx, y + ty, KIND.get(nt.get("data-dur"), "filled"), len(staves) - 1])
-            for ac in st.iter("{%s}g" % NS["s"]):
-                if "accid" not in (ac.get("class") or "").split() or ac.get("data-accid") not in ACCID:
-                    continue
-                u = ac.find("s:use", NS)
-                if u is not None:
-                    x, y = nums(u.get("transform"))[:2]
-                    accids.append([x + tx, y + ty, ACCID[ac.get("data-accid")]])
-        # head x in the svg is its left edge: its middle is half a head further (a head is about 1.18 spaces wide)
+        staves, marks, vb_width, width, _vb = marks_of(svg, font)
         dpi = 600
         img = Image.open(
-            io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=svg, width=int(W / 96 * dpi), background="white")))
+            io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=svg, width=int(width / 96 * dpi), background="white")))
         ).convert("L")
-        sx = img.width / vb[2]
-        sp_units = np.median([(b - a) / 4 for a, b in staves])
+        sx = img.width / vb_width
         a = np.asarray(img.filter(ImageFilter.GaussianBlur(rng.uniform(0.5, 1.4))), np.float32)
         a = a + np.random.default_rng(seed * 10 + p).normal(0, rng.uniform(8, 28), a.shape)
         small = np.asarray(
@@ -109,13 +175,11 @@ def pages(seed, out):
             dark = ndimage.binary_erosion(dark, structure=np.ones((2, 2)))  # thin print
         Image.fromarray((~dark).astype(np.uint8) * 255).convert("1").save(out / f"p{seed:04d}-{p}.png")
         k = sx / 2  # svg units -> pixels at 300 dpi
-        half_head = 0.59 * sp_units
         found.append(
             {
                 "file": f"p{seed:04d}-{p}.png",
                 "staves": [[a_ * k, b_ * k] for a_, b_ in staves],
-                "heads": [[(x + half_head) * k, y * k, kind, s] for x, y, kind, s in heads],
-                "accids": [[(x + WIDTH[kind] * sp_units / 2) * k, y * k, kind] for x, y, kind in accids],
+                "marks": [[x * k, y * k, kind, s] for x, y, kind, s in marks],
             }
         )
     return found

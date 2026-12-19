@@ -6,21 +6,11 @@ from pathlib import Path
 import torch
 
 sys.path.insert(0, str(Path(__file__).parent))
-from trainnet import H, Net, W
+from trainnet import Net, export  # noqa: E402
 
-state = torch.load(sys.argv[1])
-net = Net()
-net.out = torch.nn.Conv2d(net.out.in_channels, state["out.weight"].shape[0], 1)
+state = torch.load(sys.argv[1], map_location="cpu")
+classes = state["out.weight"].shape[0]
+net = Net(classes, w=state["e1.0.weight"].shape[0])
 net.load_state_dict(state)
-net.eval()
-torch.onnx.export(
-    net,
-    torch.zeros(1, 1, H, W),
-    sys.argv[2],
-    input_names=["strip"],
-    output_names=["heads"],
-    dynamic_axes={"strip": {3: "width"}, "heads": {3: "width"}},
-    opset_version=18,
-    external_data=False,
-)
+export(net, sys.argv[2], classes)
 print("ok")
