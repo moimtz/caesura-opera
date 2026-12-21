@@ -19,7 +19,16 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from caesura_analysis.score import header, headnet, instruments, languages, ocr, pages, symbols
+from caesura_analysis.score import (
+    header,
+    headnet,
+    instruments,
+    languages,
+    ocr,
+    pages,
+    symbols,
+    values,
+)
 from caesura_analysis.score.ocr import Word
 from caesura_analysis.score.toc import _NUMBER, ACT_LINE, _rows, fold, kind_of
 
@@ -45,6 +54,8 @@ class StaffMap:
     barlines: list[int] = field(default_factory=list)  # x of each barline
     noteheads: list[symbols.Head] = field(default_factory=list)
     symbols: list[symbols.Symbol] = field(default_factory=list)  # rests, accidentals, dynamics...
+    marks: list[symbols.Symbol] = field(default_factory=list)  # the network's rests, dots, flags... (headnet.RHYTHM)
+    values: values.Values | None = None  # its chords and rests with their written values
     clef: str | None = None  # "G", "F", "C" (alto), "C4" (tenor) or "C1" (soprano)
     clefs: list[tuple[int, str]] = field(default_factory=list)  # clefs inside the staff: (x where each begins, clef)
     time: str | None = None  # "C", "3/4"... when printed at the start of the system
@@ -396,7 +407,7 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
                 s.symbols += [symbols.Symbol("clef", (x0, int(s.top - s.spacing), x1, int(s.bottom + s.spacing)))
                               for x0, x1, _ in inside]
                 if headnet.available():
-                    heads, marks = headnet.read(dark, s, head.end, s.barlines)
+                    heads, marks, s.marks = headnet.read(dark, s, head.end, s.barlines)
                     if marks:  # the network's accidentals, not those named as loose shapes
                         s.symbols = [q for q in s.symbols if q.kind not in symbols.ALTERATIONS] + marks
                     if headnet.HOLLOW_BY_RULES:  # the rules know hollow heads better than the network does yet
@@ -421,6 +432,9 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
         for s in staves:  # once each head is on its own staff
             if not headnet.reads_accidentals():
                 s.symbols += symbols.accidentals(clean, s, s.noteheads, s.symbols)
+            if s.marks:  # the network knows rests, dots and flags: the written values can be read
+                s.values = values.read(clean, s, s.noteheads, s.marks)
+        values.triplets(staves)
 
     pm = PageMap(page, w, h, dpi, staves=staves, systems=systems)
     ws = words if words is not None else ocr.words(pdf, page, langs=languages.page_codes(languages.sung()), psm=11)

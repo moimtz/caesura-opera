@@ -31,11 +31,13 @@ def read_pages(pdf: str, pages: list[int]) -> list[dict]:
     for p in pages:
         pm = layout.build(pdf, p, DPI, words=[], notes="heads", label_ocr=False, band_ocr=False)
         staves = []
-        for _system, members, edges in pitches.spans(pm):
+        spans = list(pitches.spans(pm))
+        guessed = rhythm.guess_time([(s, edges) for _, members, edges in spans for s in members])
+        for _system, members, edges in spans:
             found = {s.index: pitches.written(s, edges) for s in members}
             first = rhythm.first_place([w for f in found.values() for w in f])
             printed = next((s.time for s in members if s.time), None)
-            time = printed or time
+            time = printed or time or guessed  # none printed nor carried: the length most bars add up to
             room = rhythm.metre_length(time)
             for s in members:
                 bars = rhythm.bars(s, edges, found[s.index], room, first)

@@ -1,8 +1,10 @@
 """The score as MusicXML, so that reading it and understanding it are two separate things, and other programs can open it.
 
 What is read well goes as it is: bars, keys, time signatures, double barlines, tempos, words, who plays, the sung text. The
-notes have their pitch, as it sounds; their rhythm is NOT read: each one is put where it stands in its bar, which is near enough
-to hear the harmony and to compare passages, and wrong for playing from it. The file says so.
+notes have their pitch, as it sounds, and their written value as read by score/values.py: type, dots, triplets, grace notes;
+rests are read too. A bar whose values do not add up to its metre has its notes where they stand in it (near enough to hear
+the harmony) and rests made up to fill it; two voices on one staff are not told apart yet. The file says so. When no time
+signature is printed before the first bar, the one most bars add up to is taken.
 
 Page and system breaks are in the file too, so every bar can be found in the picture; its exact place is in the `.places.json`
 beside it."""
@@ -23,12 +25,12 @@ from caesura_analysis.score.instruments import UNKNOWN
 from caesura_analysis.score.layout import PageMap, StaffMap
 from caesura_analysis.score.toc import ACT_LINE, fold
 
-DIVISIONS = 8  # of a quarter note
+DIVISIONS = 24  # of a quarter note: a 32nd and a triplet 32nd are whole numbers
 BEATS = {"C": (4, 4), "C|": (2, 2)}
 STEPS = "CDEFGAB"
 SEMITONES = [0, 2, 4, 5, 7, 9, 11]
 CLEF = {"G": ("G", 2), "G8": ("G", 2), "F": ("F", 4), "C": ("C", 3), "C4": ("C", 4), "C1": ("C", 1)}
-TYPES = [(32, "whole"), (16, "half"), (8, "quarter"), (4, "eighth"), (2, "16th"), (1, "32nd")]
+TYPES = [(96, "whole"), (48, "half"), (24, "quarter"), (12, "eighth"), (6, "16th"), (3, "32nd")]
 NAMES = dict(TYPES)
 DOCTYPE = '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n'
 
@@ -95,15 +97,41 @@ def _lyric(note: ET.Element, text: str) -> None:
     _add(e, "text", text)
 
 
+def _written(n: ET.Element, e: rhythm.Event, size: int) -> None:
+    """The type, dots and triplet of a note or rest, from its written value (else from how long it lasts)."""
+    _add(n, "type", NAMES[int(e.value * DIVISIONS)] if e.value is not None else NAMES[size])
+    for _ in range(e.dots):
+        _add(n, "dot")
+    if e.tuplet == 3:
+        m = _add(n, "time-modification")
+        _add(m, "actual-notes", 3)
+        _add(m, "normal-notes", 2)
+
+
 def _write_events(measure: ET.Element, events: list[rhythm.Event], shift: int, lyric: str | None) -> None:
+    """The events of a bar, voice after voice: a backup to the start of the bar before each voice but the first."""
+    voice, done = events[0].voice if events else 1, 0
     for e in events:
         size = int(e.length * DIVISIONS)
+        if e.voice != voice:
+            _add(_add(measure, "backup"), "duration", done)
+            voice, done = e.voice, 0
+        done += size
         if e.rest:
-            _rest(measure, size)
+            if e.value is None and size not in NAMES:
+                _rest(measure, size)
+                continue
+            n = _add(measure, "note")
+            _add(n, "rest")
+            _add(n, "duration", size)
+            _add(n, "voice", e.voice)
+            _written(n, e, size)
             continue
         chord = {(_sounding(n.step, n.alter, shift)): n.head.kind for n in e.notes}
         for k, (letter, alter, octave) in enumerate(chord):
             n = _add(measure, "note")
+            if e.grace:
+                _add(n, "grace", slash="yes")
             if k:
                 _add(n, "chord")
             p = _add(n, "pitch")
@@ -111,10 +139,11 @@ def _write_events(measure: ET.Element, events: list[rhythm.Event], shift: int, l
             if alter:
                 _add(p, "alter", alter)
             _add(p, "octave", octave)
-            _add(n, "duration", size)
+            if not e.grace:
+                _add(n, "duration", size)
             _add(n, "voice", e.voice)
-            _add(n, "type", NAMES[size])
-            if not k and lyric:
+            _written(n, e, size)
+            if not k and lyric and not e.grace:
                 _lyric(n, lyric)
                 lyric = None
 
@@ -152,14 +181,23 @@ def build(maps: list[PageMap], doubles: dict[int, list[tuple[int, int]]], change
         _add(identity, "creator", composer, type="composer")
     coding = _add(identity, "encoding")
     _add(coding, "software", "caesura-opera")
-    _add(coding, "encoding-description", "Read from a picture. Pitches as they sound. The rhythm was not read: notes stand where they are in the bar.")
+    _add(coding, "encoding-description", "Read from a picture. Pitches as they sound. A bar whose written values do not add up to its metre has its notes "
+         "where they stand in it, and rests made up to fill it.")
     _add(_add(identity, "miscellaneous"), "miscellaneous-field", language, name="sung-language")
     listed = _add(root, "part-list")
     for k, name in enumerate(kept, 1):
         _add(_add(listed, "score-part", id=f"P{k}"), "part-name", name)
     voices = {name for _, _, parts, _ in systems for name, s in parts.items() if s.voice}
+    # the bars before the first printed time signature, read as the length most of them add up to
+    before = []
+    for _, _, parts, edges in systems:
+        if any(s.time for s in parts.values()):
+            break
+        before += [(s, edges) for s in parts.values()]
+    guessed = rhythm.guess_time(before) if before else None
     for k, name in enumerate(kept, 1):
-        _part(_add(root, "part", id=f"P{k}"), name, systems, doubles, changes, k == 1, name in voices, announced, repeats or {})
+        _part(_add(root, "part", id=f"P{k}"), name, systems, doubles, changes, k == 1, name in voices, announced, repeats or {},
+              guessed)
     return root, where
 
 
@@ -183,7 +221,8 @@ def _texts_of(m: PageMap, y: int, edges: list[tuple[int, int]]) -> dict[int, lis
 
 
 def _part(part: ET.Element, name: str, systems: list, doubles: dict, changes: dict, first: bool, sings: bool,
-          announced: dict, repeats: dict) -> None:
+          announced: dict, repeats: dict, guessed: str | None = None) -> None:
+    """`guessed`: the time signature to begin with when none is printed at the start (`rhythm.guess_time`)."""
     number, key, time, clef, last_page, shown_tempo = 0, None, None, None, None, ""
     begins = False  # a repeat begins at the barline that ended the bar before
     for m, y, parts, edges in systems:
@@ -216,6 +255,8 @@ def _part(part: ET.Element, name: str, systems: list, doubles: dict, changes: di
             change = next((c for x, c in new.items() if abs(x - a) <= 20), None)
             # a new time read at the start of the system, or after a barline in it
             fresh = change.time if change and change.time else printed if not k and printed else None
+            if number == 1 and not fresh:
+                fresh = guessed
             new_key = now if not k and now != key else change.key if change and change.key is not None and change.key != key else None
             # the clef the bar's first note is read in: one written inside the staff counts from there on
             first_x = min((n.x for n in s.noteheads if a <= n.x < b), default=b) if s is not None else b
@@ -259,7 +300,7 @@ def _part(part: ET.Element, name: str, systems: list, doubles: dict, changes: di
             room = 4 * DIVISIONS * up // down
             notes = [f for f in found if f[0] == k]
             if notes:
-                events = rhythm.bar(rhythm.heads_of(s, a, b), notes, Fraction(room, DIVISIONS), start)
+                events = rhythm.read(s, a, b, notes, Fraction(room, DIVISIONS), start)
                 _write_events(e, events, shift, sung.get(k))
             else:
                 n = _add(e, "note")

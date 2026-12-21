@@ -62,6 +62,7 @@ class Head:
     y: int
     kind: str  # "filled" | "half" | "whole"
     like: float = 1.0  # likeness with the font's head of its kind
+    grace: bool = False  # a small head before a note, that takes no time of the bar
 
 
 # ------------------------------------------------------------------------------------------------ staff lines

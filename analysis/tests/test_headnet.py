@@ -29,6 +29,6 @@ def test_a_second_is_two_heads():
     d.text((500, s.top + 2 * SP), chr(0xE0A4), font=font, fill=0, anchor="ls")
     d.line((518, s.top + 2 * SP, 518, s.top - 1.5 * SP), fill=0, width=2)
     dark = np.asarray(img) < 140
-    heads, _ = headnet.read(dark, s, 120)
+    heads, _, _ = headnet.read(dark, s, 120)
     found = sorted((round((h.x - 300) / SP), round((h.y - s.top) / (SP / 2))) for h in heads if h.kind == "filled")
     assert found == [(1, 6), (2, 5), (13, 4)]

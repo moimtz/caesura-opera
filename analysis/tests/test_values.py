@@ -1,0 +1,93 @@
+from fractions import Fraction
+
+import numpy as np
+
+from caesura_analysis.score import rhythm, values
+from caesura_analysis.score.layout import StaffMap
+from caesura_analysis.score.symbols import Head, Symbol
+
+SP = 20  # pixels a space
+
+
+def _staff() -> tuple[np.ndarray, StaffMap]:
+    """A page without staff lines (as `values.read` gets it) and its staff, lines from y=200 to y=280."""
+    return np.zeros((520, 700), bool), StaffMap(index=0, top=200, bottom=280, left=40, right=660)
+
+
+def _head(page: np.ndarray, x: int, y: int) -> Head:
+    yy, xx = np.mgrid[0:page.shape[0], 0:page.shape[1]]
+    page |= ((xx - x) / (0.6 * SP)) ** 2 + ((yy - y) / (0.5 * SP)) ** 2 <= 1
+    return Head(x, y, "filled")
+
+
+def _stem_up(page: np.ndarray, x: int, y: int, length: float = 3.5) -> int:
+    """A stem from the right of a head at (x, y), going up: the x of the stem and the y of its tip."""
+    sx, tip = x + int(0.55 * SP), int(y - length * SP)
+    page[tip:y + 2, sx - 1:sx + 2] = True
+    return sx
+
+
+def test_a_quarter_two_beamed_eighths_and_a_dotted_quarter():
+    page, s = _staff()
+    heads = []
+    h = _head(page, 120, 250)
+    _stem_up(page, 120, 250)
+    heads.append(h)
+    xs = []
+    for x in (220, 300):  # two eighths under one beam
+        heads.append(_head(page, x, 250))
+        xs.append(_stem_up(page, x, 250))
+    tip = int(250 - 3.5 * SP)
+    page[tip:tip + int(0.5 * SP), xs[0]:xs[1] + 2] = True
+    heads.append(_head(page, 420, 250))
+    _stem_up(page, 420, 250)
+    dot = Symbol("dot", (445, 235, 455, 245))  # in the space above a head on a line
+    found = values.read(page, s, heads, [dot])
+    assert [c.x for c in found.chords] == [120, 220, 300, 420]
+    assert [c.beams for c in found.chords] == [0, 1, 1, 0]
+    assert found.chords[1].group == found.chords[2].group >= 0
+    assert [c.dots for c in found.chords] == [0, 0, 0, 1]
+    assert [c.value for c in found.chords] == [1, Fraction(1, 2), Fraction(1, 2), Fraction(3, 2)]
+
+
+def test_a_rest_and_a_grace_note():
+    page, s = _staff()
+    grace = _head(page, 150, 250)
+    grace.grace = True
+    _stem_up(page, 150, 250, 2.6)
+    note = _head(page, 200, 250)
+    _stem_up(page, 200, 250)
+    rest = Symbol("rest_quarter", (290, 230, 310, 270))
+    found = values.read(page, s, [grace, note], [rest])
+    assert [c.grace for c in found.chords] == [True, False]
+    assert [(q.kind, q.value) for q in found.rests] == [("rest_quarter", 1)]
+
+
+def _chord(x: int, beams: int = 0, dots: int = 0, tuplet: int = 0, grace: bool = False) -> values.Chord:
+    return values.Chord([Head(x, 100, "filled", grace=grace)], x, beams=beams, dots=dots, tuplet=tuplet)
+
+
+def test_a_bar_follows_its_written_values():
+    chords = [_chord(10, beams=1), _chord(20, beams=1), _chord(30, grace=True), _chord(40)]
+    rests = [values.Rest("rest_quarter", 50, 100)]
+    notes = {id(h): rhythm.Note(30, 0, h) for c in chords for h in c.heads}
+    events = rhythm.read_bar(chords, rests, notes, Fraction(3))
+    assert [(e.onset, e.length, e.grace) for e in events] == [
+        (0, Fraction(1, 2), False), (Fraction(1, 2), Fraction(1, 2), False), (1, 0, True), (1, 1, False), (2, 1, False)]
+    assert rhythm.sums(events, Fraction(3))
+    assert rhythm.read_bar(chords, rests, notes, Fraction(2)) is None  # it overruns a bar of 2/4
+
+
+def test_a_triplet_cut_short_is_not_filled_with_rests():
+    chords = [_chord(10, beams=1, tuplet=3), _chord(20, beams=1, tuplet=3)]
+    notes = {id(h): rhythm.Note(30, 0, h) for c in chords for h in c.heads}
+    assert rhythm.read_bar(chords, [], notes, Fraction(2)) is None
+
+
+def test_the_metre_is_guessed_from_what_bars_add_up_to():
+    s = StaffMap(index=0, top=100, bottom=140, left=0, right=1000)
+    s.values = values.Values([_chord(x, beams=1) for x in range(10, 400, 25)])  # sixteen eighths in four bars
+    edges = [(0, 100), (100, 200), (200, 300), (300, 400)]
+    assert rhythm.guess_time([(s, edges)]) == "2/4"
+    s.values = values.Values([_chord(10, beams=1)])
+    assert rhythm.guess_time([(s, edges)]) is None  # too few bars agree

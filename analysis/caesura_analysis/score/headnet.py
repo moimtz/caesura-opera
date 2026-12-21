@@ -7,8 +7,11 @@ centre of a black, a hollow or a whole head, or of a sharp, a flat or a natural 
 flat's belly). Each peak is one of them. Accidentals stacked before a chord touch one another and their notes, and
 are read here too.
 
+A model of more classes (analysis/omr/gentrain.CLASSES) also finds grace heads, breves, rests, augmentation dots,
+flags, tremolo strokes and the 3 of triplets: those are given as marks, for the rhythm (score/values.py).
+
 It was trained only on random scores engraved for the purpose (analysis/omr/), so its weights carry no one's music.
-For now only its black heads are used: hollow heads and accidentals are still read by the rules, which do better.
+For now its black and grace heads are used: hollow heads and accidentals are still read by the rules, which do better.
 Without the model file, or without onnxruntime, the rules are used as before.
 """
 
@@ -27,8 +30,13 @@ from caesura_analysis.score.symbols import Head, Symbol
 MODEL = Path(os.environ.get("CAESURA_HEADNET_MODEL") or Path(__file__).parent / "models" / "heads.onnx")  # another, to compare
 SP, HIGH = 10, 18  # pixels a space in the strip, and spaces in its height
 KINDS = ("filled", "half", "whole")
-# (map, kind of head): a model of more classes (omr/gentrain.CLASSES) also has breves and grace heads apart
-HEADS = ((0, "filled"), (1, "half"), (2, "whole"), (6, "whole"), (7, "filled"))
+# (map, kind of head, grace): a model of more classes (omr/gentrain.CLASSES) also has breves and grace heads apart
+HEADS = ((0, "filled", False), (1, "half", False), (2, "whole", False), (6, "whole", False), (7, "filled", True))
+# the maps of a model of more classes that are marks for the rhythm, in its order of classes
+RHYTHM = ("rest_whole", "rest_half", "rest_quarter", "rest_8th", "rest_16th", "rest_32nd", "dot", "flag_1", "flag_2",
+          "flag_3", "tremolo_1", "tremolo_2", "tremolo_3", "tuplet_3")
+FIRST_RHYTHM = 8  # the map of the first of them
+MARK_SURE = 0.35  # least likelihood of a peak to be a mark for the rhythm (measured on held-out pages)
 MARKS = ("sharp", "flat", "natural")
 SURE = 0.2  # least likelihood of a peak to be a head (measured on benchmarks and hand-checked pages)
 USE = os.environ.get("CAESURA_HEADNET", "1") != "0"
@@ -74,23 +82,25 @@ def strip(dark: np.ndarray, s) -> tuple[np.ndarray, float, int]:
     return out, k, a
 
 
-def read(dark: np.ndarray, s, start: int, barlines=()) -> tuple[list[Head], list[Symbol]]:
-    """The heads around a staff after `start` (the end of its clef and key), with their likelihood, and the
-    accidentals before them when the network knows them."""
+def read(dark: np.ndarray, s, start: int, barlines=()) -> tuple[list[Head], list[Symbol], list[Symbol]]:
+    """The heads around a staff after `start` (the end of its clef and key), with their likelihood; the accidentals
+    before them when the network knows them; and the marks for the rhythm when it knows them (a box of a space around
+    each centre)."""
     session = _session()
     if session is None:
-        return [], []
+        return [], [], []
     picture, k, top = strip(dark, s)
     width = picture.shape[1]
     padded = np.zeros((1, 1, SP * HIGH, (width + 7) // 8 * 8), np.float32)  # three halvings in the network
     padded[0, 0, :, :width] = picture
     maps = 1 / (1 + np.exp(-session.run(None, {session.get_inputs()[0].name: padded})[0][0, :, :, :width]))
     heads: list[Head] = []
-    channels = HEADS[: 5 if maps.shape[0] > max(c for c, _ in HEADS) else 3]
-    for y, x, channel, value in _peaks(maps[[c for c, _ in channels]]):
+    channels = HEADS[: 5 if maps.shape[0] > max(c for c, *_ in HEADS) else 3]
+    for y, x, channel, value in _peaks(maps[[c for c, *_ in channels]]):
         px, py = s.left + x / k, top + y / k
         if px >= start and not any(abs(px - line) < 0.4 * s.spacing for line in barlines):
-            heads.append(Head(int(round(px)), int(round(py)), channels[channel][1], value))
+            _, kind, grace = channels[channel]
+            heads.append(Head(int(round(px)), int(round(py)), kind, value, grace))
     marks: list[Symbol] = []
     sp = s.spacing
     for y, x, channel, value in _peaks(maps[3:6]) if maps.shape[0] >= 6 and ACCIDENTALS else []:
@@ -101,14 +111,21 @@ def read(dark: np.ndarray, s, start: int, barlines=()) -> tuple[list[Head], list
         high = 2.4 * sp
         upper = py - (0.72 if kind == "flat" else 0.5) * high  # so that symbols.mark_height gives the note's line
         marks.append(Symbol(kind, (int(px - 0.4 * sp), int(upper), int(px + 0.4 * sp), int(upper + high)), value))
-    return sorted(heads, key=lambda q: (q.x, q.y)), marks
+    rhythm: list[Symbol] = []
+    if maps.shape[0] >= FIRST_RHYTHM + len(RHYTHM):
+        for y, x, channel, value in _peaks(maps[FIRST_RHYTHM:FIRST_RHYTHM + len(RHYTHM)], MARK_SURE):
+            px, py = s.left + x / k, top + y / k
+            if px >= start - 0.5 * sp:
+                r = 0.5 * sp
+                rhythm.append(Symbol(RHYTHM[channel], (int(px - r), int(py - r), int(px + r), int(py + r)), value))
+    return sorted(heads, key=lambda q: (q.x, q.y)), marks, sorted(rhythm, key=lambda q: q.cx)
 
 
-def _peaks(maps: np.ndarray) -> list[tuple[float, float, int, float]]:
+def _peaks(maps: np.ndarray, sure: float = SURE) -> list[tuple[float, float, int, float]]:
     """(y, x, channel, likelihood) of each peak, placed between pixels by the likelihood around it."""
     best = maps.max(axis=0)
     found = []
-    for y, x in zip(*np.nonzero((best >= SURE) & (best == ndimage.maximum_filter(best, size=5)))):
+    for y, x in zip(*np.nonzero((best >= sure) & (best == ndimage.maximum_filter(best, size=5)))):
         a, b, c, d = max(0, y - 1), min(best.shape[0], y + 2), max(0, x - 1), min(best.shape[1], x + 2)
         w = best[a:b, c:d]
         yy, xx = np.mgrid[a:b, c:d]

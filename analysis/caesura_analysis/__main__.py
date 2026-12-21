@@ -15,7 +15,7 @@
                                    (several files are one after the other); Audacity labels, to import in the app
     structure <score.pdf> [--reference <ref.json>]   the structure read from a full score (and how it matches)
     check <score.pdf> --pages 150,151                 the notes read over the page, to mark the wrong ones by eye
-    musicxml <score.pdf> [--pages 80-90] [--language it] [--out x.mxl]   the score (or a passage) as MusicXML (its rhythm is not read: see score/musicxml.py)
+    musicxml <score.pdf> [--pages 80-90] [--language it] [--out x.mxl]   the score (or a passage) as MusicXML (see score/musicxml.py)
     sound <score.mxl> [--bars 120-160] [--tempo 90]  what was read, as a WAV, to judge it by ear
     form <score.mxl|.musicxml> [--out x.html]        the form of a piece: its tree, with the reasons for each part
     map <score.pdf> [--pages 1-12,84] [--whole]      how the app reads the pages, what its rules correct and where they would

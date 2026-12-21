@@ -111,7 +111,7 @@ def reading_of(pm) -> PageReading:
     return reading
 
 
-MAP_VERSION = 6  # raise when layout, symbols or header change what they find
+MAP_VERSION = 7  # raise when layout, symbols or header change what they find
 
 
 def _map_file(pdf: str, page: int, notes: bool | str):

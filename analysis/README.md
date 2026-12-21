@@ -11,7 +11,8 @@ analysis/
 │   ├── alignment.py         laying one piece of music along another
 │   ├── evaluation/          references (operas cut by hand), metrics of the cuts, structure vs reference
 │   ├── score/               from the picture to the notes: pages, layout, headers, symbols, repeats, OCR, lyrics, instruments,
-│   │                        table of contents; headnet.py finds black heads with a small network (models/heads.onnx);
+│   │                        table of contents; headnet.py finds heads, rests, dots and flags with a small network
+│   │                        (models/heads.onnx); values.py reads stems, beams, dots and triplets into written values;
 │   │                        proofread.py corrects it by rules, wording.py mends the sung text, terms.py is the
 │   │                        glossary, rhythm.py says how long each note lasts, musicxml.py writes it all, report.py
 │   │                        shows it as a page, sound.py lets you hear it
@@ -56,7 +57,7 @@ or in `C:\\Program Files\\Tesseract-OCR`.
 ```
 
 ```powershell
-# the score as MusicXML (pitches as they sound; its rhythm is not read), what was read as sound, and the form of a piece
+# the score as MusicXML (pitches as they sound, written values read), what was read as sound, and the form of a piece
 .\.venv\Scripts\python.exe -m caesura_analysis musicxml ..\tests\don_giovanni.pdf
 .\.venv\Scripts\python.exe -m caesura_analysis musicxml ..\tests\rigoletto.pdf --pages 20-23 --out ..\data\analysis\rigoletto\passage.mxl
 # every note read, named, over the page: a click marks it wrong or missing, and the page counts how many are right
