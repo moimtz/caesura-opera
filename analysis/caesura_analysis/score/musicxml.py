@@ -79,12 +79,12 @@ def _add(parent: ET.Element, tag: str, text: str | int | None = None, **attribut
     return e
 
 
-def _rest(measure: ET.Element, length: int, lyric: str | None = None) -> None:
+def _rest(measure: ET.Element, length: int, lyric: str | None = None, voice: int = 1) -> None:
     for size, name in _pieces(length):
         n = _add(measure, "note")
         _add(n, "rest")
         _add(n, "duration", size)
-        _add(n, "voice", 1)
+        _add(n, "voice", voice)
         _add(n, "type", name)
         if lyric:
             _lyric(n, lyric)
@@ -119,7 +119,7 @@ def _write_events(measure: ET.Element, events: list[rhythm.Event], shift: int, l
         done += size
         if e.rest:
             if e.value is None and size not in NAMES:
-                _rest(measure, size)
+                _rest(measure, size, voice=e.voice)
                 continue
             n = _add(measure, "note")
             _add(n, "rest")

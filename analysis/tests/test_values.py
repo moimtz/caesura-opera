@@ -91,3 +91,20 @@ def test_the_metre_is_guessed_from_what_bars_add_up_to():
     assert rhythm.guess_time([(s, edges)]) == "2/4"
     s.values = values.Values([_chord(10, beams=1)])
     assert rhythm.guess_time([(s, edges)]) is None  # too few bars agree
+
+
+def test_two_voices_are_read_when_one_does_not_add_up():
+    def chord(x: int, y: int, up: bool, beams: int = 0) -> values.Chord:
+        return values.Chord([Head(x, y, "filled")], x, stem_x=x, tip=y, up=up, beams=beams)
+
+    upper = [chord(10, 100, True), chord(30, 100, True)]  # two quarters, stems up
+    lower = [chord(10, 130, False, 1), chord(20, 130, False, 1), chord(30, 130, False)]  # two eighths and a quarter
+    notes = {id(h): rhythm.Note(30, 0, h) for c in upper + lower for h in c.heads}
+    events = rhythm.read_voices(upper + lower, [], notes, Fraction(2), middle=115, sp=10)
+    assert {e.voice for e in events} == {1, 2}
+    assert rhythm.sums(events, Fraction(2))
+    assert [(e.onset, e.length) for e in events if e.voice == 2] == [(0, Fraction(1, 2)), (Fraction(1, 2), Fraction(1, 2)),
+                                                                      (1, 1)]
+    one = [chord(10, 100, True), chord(30, 130, False)]  # stems that turn with the pitch: still one voice
+    notes = {id(h): rhythm.Note(30, 0, h) for c in one for h in c.heads}
+    assert {e.voice for e in rhythm.read_voices(one, [], notes, Fraction(2), middle=115, sp=10)} == {1}

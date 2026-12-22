@@ -37,6 +37,8 @@ RHYTHM = ("rest_whole", "rest_half", "rest_quarter", "rest_8th", "rest_16th", "r
           "flag_3", "tremolo_1", "tremolo_2", "tremolo_3", "tuplet_3")
 FIRST_RHYTHM = 8  # the map of the first of them
 MARK_SURE = 0.35  # least likelihood of a peak to be a mark for the rhythm (measured on held-out pages)
+# dots and flags are small and faint on real scans: taken from a lower likelihood (measured on hand-checked pages)
+SURE_OF = {"dot": 0.25, "flag_1": 0.25, "flag_2": 0.25, "flag_3": 0.25}
 MARKS = ("sharp", "flat", "natural")
 SURE = 0.2  # least likelihood of a peak to be a head (measured on benchmarks and hand-checked pages)
 USE = os.environ.get("CAESURA_HEADNET", "1") != "0"
@@ -113,9 +115,10 @@ def read(dark: np.ndarray, s, start: int, barlines=()) -> tuple[list[Head], list
         marks.append(Symbol(kind, (int(px - 0.4 * sp), int(upper), int(px + 0.4 * sp), int(upper + high)), value))
     rhythm: list[Symbol] = []
     if maps.shape[0] >= FIRST_RHYTHM + len(RHYTHM):
-        for y, x, channel, value in _peaks(maps[FIRST_RHYTHM:FIRST_RHYTHM + len(RHYTHM)], MARK_SURE):
+        for y, x, channel, value in _peaks(maps[FIRST_RHYTHM:FIRST_RHYTHM + len(RHYTHM)],
+                                           min([MARK_SURE, *SURE_OF.values()])):
             px, py = s.left + x / k, top + y / k
-            if px >= start - 0.5 * sp:
+            if px >= start - 0.5 * sp and value >= SURE_OF.get(RHYTHM[channel], MARK_SURE):
                 r = 0.5 * sp
                 rhythm.append(Symbol(RHYTHM[channel], (int(px - r), int(py - r), int(px + r), int(py + r)), value))
     return sorted(heads, key=lambda q: (q.x, q.y)), marks, sorted(rhythm, key=lambda q: q.cx)

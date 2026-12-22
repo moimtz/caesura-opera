@@ -154,7 +154,7 @@ def read(clean: np.ndarray, s, heads: list[Head], marks: list[Symbol]) -> Values
     x0, x1 = s.left, s.right + 1
     region = clean[y0:y1, x0:x1]
     up, down = _vertical(region)
-    beam = beams(region, sp)
+    beam = beams(region, sp, longest=1.6)  # the beam of a dotted pair is short
 
     stems: list[tuple[int, int, bool, int] | None] = [
         _stem(up, down, h.x - x0, h.y - y0, sp) if h.kind != "whole" else None for h in heads]
@@ -180,6 +180,24 @@ def read(clean: np.ndarray, s, heads: list[Head], marks: list[Symbol]) -> Values
             o = min(near, key=lambda o: abs(o.stem_x + x0 - h.x))
             o.heads.append(h)
             chords.remove(ch)
+    # a black head left without a stem, with a beam right above its right side or below its left: its stem is short,
+    # as when a beam slants toward it; the beam's far edge is its tip
+    for ch in chords:
+        if ch.stem_x is not None or ch.kind != "filled" or len(ch.heads) != 1:
+            continue
+        hx, hy = ch.heads[0].x - x0, ch.heads[0].y - y0
+        for going_up in (True, False):
+            c = int(hx + (0.55 if going_up else -0.55) * sp)
+            a0, a1 = (int(hy - 2.6 * sp), int(hy - 0.6 * sp)) if going_up else (int(hy + 0.6 * sp), int(hy + 2.6 * sp))
+            a0, a1 = max(0, a0), min(region.shape[0], a1)
+            if not 0 <= c < region.shape[1] or a1 <= a0:
+                continue
+            rows = np.flatnonzero(beam[a0:a1, max(0, c - 1):c + 2].any(axis=1))
+            if len(rows) and region[min(a0 + rows[-1], hy) if going_up else hy:
+                                    hy if going_up else a0 + rows[0] + 1, c].mean() > 0.8:
+                ch.stem_x, ch.up = c, going_up
+                ch.tip = a0 + (rows[0] if going_up else rows[-1])
+                break
     # whole notes standing together are one chord
     wholes = [ch for ch in chords if ch.stem_x is None]
     for a in wholes:

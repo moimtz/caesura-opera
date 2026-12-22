@@ -2,9 +2,10 @@
 bar and how long it lasts, in quarter notes.
 
 When the written values of a staff were read (score/values.py: stems, beams, flags, dots, triplets and the rests of the
-network), the notes and rests of a bar follow one another, each as long as its value; grace notes take no time. If they
-fall short of the metre, the rest of the bar is filled with rests that are made up, not read (`read=False`); if they
-overrun it, the bar is read as below.
+network), the notes and rests of a bar follow one another, each as long as its value; grace notes take no time. A bar
+is read as one voice, or as two (the upper with its stems up, the lower with its stems down, as engravers write them)
+when one does not add up and two do. If they fall short of the metre, the rest of the bar is filled with rests that are
+made up, not read (`read=False`); if they overrun it, the bar is read as below, and its lengths count as made up too.
 
 Otherwise (the baseline) each note is put where it is drawn in its bar, on a grid of sixteenths, and lasts until the next
 one, at most as long as its head allows (a black head a quarter, a hollow one a half, a whole note a whole), and the rests
@@ -220,6 +221,10 @@ def read(s: StaffMap, x0: int, x1: int, found: list[tuple[int, float, int, int, 
         events = read_voices(chords, rests, notes_of, room, (s.top + s.bottom) / 2, s.spacing)
         if events is not None:
             return events
+        guessed = bar(heads, found, room, first)
+        for e in guessed:  # the values were read and do not fit: the lengths of the grid are guesses, not readings
+            e.read = False
+        return guessed
     return bar(heads, found, room, first)
 
 
