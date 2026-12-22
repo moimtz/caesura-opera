@@ -237,6 +237,7 @@ def _part(part: ET.Element, name: str, systems: list, doubles: dict, changes: di
           announced: dict, repeats: dict, bar_time: dict | None = None) -> None:
     """`bar_time`: the time of each bar, by (page, system, bar), as `rhythm.metres` gives it."""
     number, key, time, clef, last_page, shown_tempo = 0, None, None, None, None, ""
+    carried: dict[str, str] = {}  # a "col celli" in force from the systems before
     begins = False  # a repeat begins at the barline that ended the bar before
     for m, y, parts, edges in systems:
         s = parts.get(name)
@@ -251,6 +252,8 @@ def _part(part: ET.Element, name: str, systems: list, doubles: dict, changes: di
         now = Counter(plain or [q.key for q in staves]).most_common(1)[0][0]
         printed = next((q.time for q in staves if q.time), None)
         found = pitches.written(s, edges) if s is not None else []
+        source = rhythm.source_of(s, staves, rhythm.doubling(s, carried)) if s is not None else None  # "Col Celli"
+        theirs = pitches.written(source, edges) if source is not None else []
         if s is not None and s.clef == "G8":  # written as in a G clef, sounding an octave lower
             found = [(bar, place, step - 7, alter, kind) for bar, place, step, alter, kind in found]
         shift = pitches.tuning(s.tuned_in) if s is not None else 0
@@ -311,8 +314,12 @@ def _part(part: ET.Element, name: str, systems: list, doubles: dict, changes: di
             up, down = beats(time)
             room = 4 * DIVISIONS * up // down
             notes = [f for f in found if f[0] == k]
+            doubled = [f for f in theirs if f[0] == k] if not notes else []
             if notes:
                 events = rhythm.read(s, a, b, notes, Fraction(room, DIVISIONS), start)
+                _write_events(e, events, shift, sung.get(k))
+            elif doubled:
+                events = rhythm.read(source, a, b, doubled, Fraction(room, DIVISIONS), start)
                 _write_events(e, events, shift, sung.get(k))
             else:
                 n = _add(e, "note")

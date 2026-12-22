@@ -46,6 +46,7 @@ class Event:
     dots: int = 0
     tuplet: int = 0  # 3: a triplet
     grace: bool = False  # it takes no time: length 0
+    borrowed: bool = False  # its length is that of a note in the same column of another staff (`same_column`)
 
     @property
     def rest(self) -> bool:
@@ -70,21 +71,36 @@ METRES = {Fraction(2): "2/4", Fraction(3): "3/4", Fraction(4): "4/4", Fraction(3
           Fraction(6): "12/8"}
 
 
+RARE = {Fraction(3, 2), Fraction(9, 2), Fraction(6)}  # 3/8, 9/8, 12/8: guessed only when most bars say so
+
+
 def guess_time(spans: list[tuple[StaffMap, list[tuple[int, int]]]], least: float = 0.3) -> str | None:
-    """The time signature of bars that print none, from what was read in them: the length that most bars with notes add
-    up to, when it is a metre and at least `least` of them (and three) agree. 6/8 and 3/4 last the same: 3/4 is given."""
-    totals: Counter = Counter()
+    """The time signature of bars that print none, from what was read in them: the length the staves of most bars agree
+    on (`evidence`, one bar of a system at a time), when it is a metre and at least `least` of those bars (and three)
+    say so (or twice as many as say any other length), half of them for a rare metre; when too few bars tell, the same
+    from each staff's bars on their own. 6/8 and
+    3/4 last the same: 3/4 is given."""
+    systems: dict[tuple, list[StaffMap]] = {}
     for s, edges in spans:
-        if s.values is None:
-            continue
+        systems.setdefault(tuple(edges), []).append(s)
+    columns: Counter = Counter(q for edges, staves in systems.items() for q in evidence(staves, list(edges))
+                               if q is not None)
+    staves: Counter = Counter()  # when the staves seldom agree, each staff's bars on their own
+    for s, edges in spans:
         for x0, x1 in edges:
-            chords = [c for c in s.values.chords if x0 <= c.x < x1 and not c.grace]
-            if chords:
-                totals[sum((e.value for e in [*chords, *(q for q in s.values.rests if x0 <= q.x < x1)]), Fraction(0))] += 1
-    if not totals:
-        return None
-    length, count = totals.most_common(1)[0]
-    return METRES.get(length) if count >= max(3, least * sum(totals.values())) else None
+            total = staff_total(s, x0, x1)
+            if total is not None:
+                staves[total] += 1
+    for totals in (columns, staves):
+        if not totals:
+            continue
+        (length, count), *rest = totals.most_common(2)
+        second = rest[0][1] if rest else 0
+        share = 0.5 if length in RARE else least
+        clear = count >= 2 * second and length not in RARE  # far ahead of any other length
+        if count >= 3 and (count >= share * sum(totals.values()) or clear) and length in METRES:
+            return METRES[length]
+    return None
 
 
 def _total(items: list) -> Fraction:
@@ -227,6 +243,11 @@ def read_bar(chords: list[written.Chord], rests: list[written.Rest], notes_of: d
     return events
 
 
+# where the centre of each rest stands in a staff of one voice, in spaces below the middle line (measured on the benches)
+REST_HOME = {"rest_whole": -1.0, "rest_half": -0.5, "rest_quarter": 0.0, "rest_8th": 0.0, "rest_16th": 0.5,
+             "rest_32nd": 0.0}
+
+
 def _exact(events: list[Event] | None) -> bool:
     return events is not None and all(e.read for e in events)
 
@@ -235,19 +256,27 @@ def _voices(chords: list[written.Chord], rests: list[written.Rest], middle: floa
             room: Fraction) -> tuple[tuple[list, list], tuple[list, list]] | None:
     """The bar as two voices, as engravers write them: the upper with its stems up, the lower with its stems down; a
     rest above the middle line is the upper voice's, below it the lower's, and on it the voice's that falls short.
-    None when its stems all point one way (one voice)."""
+    Two voices only when the bar shows them: two stems at one place, one up and one down, or a rest set above or below
+    where a rest of one voice stands (`REST_HOME`). Else (stems that turn with the pitch) None: one voice."""
     up = [c for c in chords if c.up or (c.up is None and c.heads[0].y < middle)]
     down = [c for c in chords if not any(c is u for u in up)]
-    if not any(c.up for c in up) or not any(c.up is False for c in down):
+    stems = [c for c in chords if c.stem_x is not None and not c.grace]
+    facing = any(a.up and b.up is False and abs(a.x - b.x) <= 1.4 * sp for a in stems for b in stems)
+    def off(q: written.Rest) -> float:
+        """How far a rest stands from where it stands in a staff of one voice, in spaces (down is more)."""
+        return (q.y - middle) / sp - REST_HOME.get(q.kind, 0.0)
+
+    aside = any(abs(off(q)) >= 0.9 for q in rests) and any(not c.grace for c in chords)
+    if not (facing or aside) or not up or not down:
         return None
-    high = [q for q in rests if q.y < middle - 0.6 * sp]
-    low = [q for q in rests if q.y > middle + 0.6 * sp]
+    high = [q for q in rests if off(q) <= -0.5]
+    low = [q for q in rests if off(q) >= 0.5]
 
     def total(items: list) -> Fraction:
         return sum((e.value for e in items if not (isinstance(e, written.Chord) and e.grace)), Fraction(0))
 
     for q in rests:
-        if abs(q.y - middle) <= 0.6 * sp:
+        if -0.5 < off(q) < 0.5:
             (high if total(up) + total(high) < room else low).append(q)
     return (up, high), (down, low)
 
@@ -322,10 +351,13 @@ class SystemBars:
     events: dict[int, list[list[Event]]]  # by staff index
 
 
-def read_page(pdf: str, pm, time: str | None = None) -> tuple[list[SystemBars], str | None, list[str]]:
+def read_page(pdf: str, pm, time: str | None = None,
+              carried: dict[str, str] | None = None) -> tuple[list[SystemBars], str | None, list[str]]:
     """Every bar of a page read, with the time of each: printed at the start of its system or after its barline, else the
     one before (`time`, from the page before), else the one its bars show (`metres`); before any, the length most bars of
-    the page add up to. Also the time in force at its end and the reasons for the times that no sign gave."""
+    the page add up to. Also the time in force at its end and the reasons for the times that no sign gave. `carried`: the
+    "col celli" still in force from the systems before (`doubling`), kept up to date for the next page."""
+    carried = {} if carried is None else carried
     from caesura_analysis.score import changes, pitches
 
     spans = list(pitches.spans(pm))
@@ -347,7 +379,87 @@ def read_page(pdf: str, pm, time: str | None = None) -> tuple[list[SystemBars], 
         here = times[at:at + len(edges)]
         at += len(edges)
         rooms = [metre_length(q) for q in here]
-        out.append(SystemBars(y, members, edges, here, {s.index: bars(s, edges, found[s.index], rooms, first)
-                                                         for s in members}))
+        events = {s.index: bars(s, edges, found[s.index], rooms, first) for s in members}
+        same_column(members, edges, found, rooms, events)
+        for s in members:  # "col celli": its empty bars play what the staff it names plays
+            source = source_of(s, members, doubling(s, carried))
+            if source is not None:
+                events[s.index] = [theirs if not any(not e.rest for e in mine) else mine
+                                   for mine, theirs in zip(events[s.index], events[source.index])]
+        out.append(SystemBars(y, members, edges, here, events))
     return out, (times[-1] if times else time), reasons
+
+
+def same_column(members: list[StaffMap], edges: list[tuple[int, int]], found: dict, rooms: list[Fraction],
+                events: dict[int, list[list[Event]]]) -> None:
+    """A bar of a staff that does not add up takes the lengths of a staff of the same system whose bar does, when both
+    have as many notes and rests, standing in the same columns: notes that stand one above the other begin together,
+    so the same places make the same rhythm. One note or rest more or less, and nothing is taken."""
+    for k, ((x0, x1), room) in enumerate(zip(edges, rooms)):
+        donors = [s for s in members if sums(events[s.index][k], room)
+                  and all(e.voice == 1 for e in events[s.index][k])]
+        for s in members:
+            if sums(events[s.index][k], room) or s.values is None:
+                continue
+            heads = heads_of(s, x0, x1)
+            notes_of = {id(h): Note(step, alter, h) for (bar_, _p, step, alter, _k), h in
+                        zip((f for f in found[s.index] if f[0] == k), heads)}
+            mine = sorted([c for c in s.values.chords if x0 <= c.x < x1 and not c.grace and
+                           any(id(h) in notes_of for h in c.heads)] +
+                          [q for q in s.values.rests if x0 <= q.x < x1], key=lambda e: e.x)
+            if not mine:
+                continue
+            for d in donors:
+                theirs = [e for e in events[d.index][k] if not e.grace and e.x is not None]
+                if len(theirs) != len(mine) or any(abs(a.x - b.x) > 0.8 * s.spacing for a, b in zip(mine, theirs)):
+                    continue
+                beamed = Counter(c.group for c in s.values.chords if c.group >= 0)
+                if not all(_may_take(a, b, beamed) for a, b in zip(mine, theirs)):
+                    continue
+                out = []
+                for item, e in zip(mine, theirs):
+                    notes = [notes_of[id(h)] for h in item.heads if id(h) in notes_of] \
+                        if isinstance(item, written.Chord) else []
+                    out.append(Event(e.onset, e.length, notes, x=item.x, value=e.value, dots=e.dots, tuplet=e.tuplet,
+                                     borrowed=True))
+                events[s.index][k] = out
+                break
+
+
+def _may_take(item: written.Chord | written.Rest, theirs: Event, beamed: Counter) -> bool:
+    """Whether a note or rest as read may take the length of the one in its column on another staff. Rests are read
+    well: a rest must be the same. What reading misses (beams, flag strokes, a dot, a 3) makes a note look longer, so a
+    note may become shorter, keeping a dot that was seen; it may become longer only under a beam (a slur along a beam
+    is taken for one more), never a note with a flag of its own."""
+    if isinstance(item, written.Rest):
+        return theirs.rest and theirs.length == item.value
+    if theirs.rest or theirs.dots < item.dots:
+        return False
+    return theirs.length <= item.value or beamed.get(item.group, 0) > 1
+
+
+def doubling(s: StaffMap, carried: dict[str, str]) -> str | None:
+    """The "col celli" in force on a staff: written on it, or written on the same instrument's staff in a system before,
+    as long as it has had no music of its own since (slashes say "as before"). `carried` is kept up to date."""
+    key = s.instrument if s.instrument not in (None, "unknown", "voice") else s.label
+    if key is None:
+        return s.doubles
+    if s.doubles is not None:
+        carried[key] = s.doubles
+        return s.doubles
+    if key in carried and s.values is not None and any(c.stem_x is not None or c.kind != "filled"
+                                                       for c in s.values.chords):
+        del carried[key]  # music of its own: the doubling is over
+    return carried.get(key)
+
+
+def source_of(s: StaffMap, members: list[StaffMap], doubles: str | None = None) -> StaffMap | None:
+    """The staff whose notes an empty staff plays ("Col Celli" on it, `StaffMap.doubles`, or `doubles` carried from
+    before): the nearest above of the instrument it names, else the nearest above with notes."""
+    doubles = s.doubles if doubles is None else doubles
+    if doubles is None:
+        return None
+    above = [m for m in members if m.top < s.top and m.noteheads]
+    named = [m for m in above if doubles and m.instrument == doubles]
+    return max(named or above, key=lambda m: m.top, default=None)
 

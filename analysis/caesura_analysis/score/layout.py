@@ -43,6 +43,9 @@ EXPRESSIONS = {"sempre", "staccato", "legato", "dolce", "dolciss", "dolcissimo",
                "brillante", "string", "stringendo", "a2", "1.", "2.", "ten", "tenuto", "perdendosi", "calando"}
 
 
+COURTESY = 11.0  # spaces: narrower than this after the last barline, a system holds a courtesy key or time, not music
+
+
 @dataclass
 class StaffMap:
     index: int
@@ -56,6 +59,8 @@ class StaffMap:
     symbols: list[symbols.Symbol] = field(default_factory=list)  # rests, accidentals, dynamics...
     marks: list[symbols.Symbol] = field(default_factory=list)  # the network's rests, dots, flags... (headnet.RHYTHM)
     values: values.Values | None = None  # its chords and rests with their written values
+    doubles: str | None = None  # "col celli" written on it: the instrument whose notes it plays ("cello"), or "" (unnamed)
+    says: str | None = None  # words written on it where no music was read, as read ("Col Celli", "tacet")
     clef: str | None = None  # "G", "F", "C" (alto), "C4" (tenor) or "C1" (soprano)
     clefs: list[tuple[int, str]] = field(default_factory=list)  # clefs inside the staff: (x where each begins, clef)
     time: str | None = None  # "C", "3/4"... when printed at the start of the system
@@ -332,6 +337,74 @@ def _stem_down(clean: np.ndarray, x: int, y: int, sp: float) -> bool | None:
     return None if best is None else best[1]
 
 
+COL = re.compile(r"^[a-z0-9]{2,3}$")  # "Col", "Coi", and what a scan makes of them ("Vol", "Cdl", "gel")
+NOT_A_PART = ("legno", "canto", "voce", "sord", "arco", "8")  # col legno, col canto...: a way to play, not a part
+
+
+def _instrument(word: str) -> str:
+    """The instrument a word of "col ..." names, as an id of shared/data/instruments.json; "" when it names none."""
+    return ("cello" if "ell" in word or word.startswith(("vc", "vlc")) else
+            "double_bass" if "bass" in word or word.startswith("cb") else
+            "bassoon" if word.startswith("fag") else
+            "viola" if word.startswith(("vle", "viole")) else
+            "violin" if word.startswith("viol") else "")
+
+
+def _directive(texts: list[str]) -> tuple[str, str | None] | None:
+    """What words written on a staff ask of it, from the words as read (lower case, letters and digits only):
+    ("col", instrument id or "") for "Col Celli", "coi Bassi" (it plays the notes of another staff), ("tacet", None).
+    A short word ending like "col" before an instrument is enough: a scan reads "Col Celli" as "gel Uelli"."""
+    for word, after in zip(texts, texts[1:] + [""]):
+        if word.startswith("tacet"):
+            return "tacet", None
+        if not after or after.startswith(NOT_A_PART):
+            continue
+        named = _instrument(after)
+        if named and COL.match(word) and word[-1] in "li1":
+            return "col", named
+        if word in ("col", "coi", "colla", "coll"):
+            return "col", named
+    return None
+
+
+def _unexplained(clean: np.ndarray, s: StaffMap) -> list[tuple[int, int]]:
+    """Stretches of bars where nothing musical was read (no note, no rest) but there is ink on the staff: words written
+    on it, slashes that say "as before". From the left of the first bar to the right of the last."""
+    sp = s.spacing
+    rests = [m for m in s.marks if m.kind.startswith("rest")]
+    # what is music: a note with a stem, a hollow head, a rest (letters taken for black heads have no stem)
+    music = [c.x for c in s.values.chords if c.stem_x is not None or c.kind != "filled"] if s.values else \
+        [n.x for n in s.noteheads]
+    out: list[tuple[int, int]] = []
+    for x0, x1 in zip([s.header_end, *s.barlines], s.barlines):
+        if any(x0 <= x < x1 for x in music) or any(x0 <= m.cx < x1 for m in rests):
+            continue
+        a, b = int(x0 + 0.4 * sp), int(x1 - 0.4 * sp)
+        ink = clean[int(s.top + 0.3 * sp):int(s.bottom - 0.3 * sp), a:b] if b > a else np.zeros((0, 0), bool)
+        if ink.size and ink.sum() >= 0.6 * sp * sp:
+            if out and out[-1][1] == x0:
+                out[-1] = (out[-1][0], x1)
+            else:
+                out.append((x0, x1))
+    return out
+
+
+def _says(clean: np.ndarray, s: StaffMap, most: int = 2) -> tuple[str, tuple[str, str | None]] | None:
+    """The words written on a staff where nothing musical was read, read without its lines, and what they ask of it
+    (`_directive`): (the words, the directive). The first `most` stretches are read."""
+    sp = s.spacing
+    a, b = max(0, int(s.top - 1.5 * sp)), min(clean.shape[0], int(s.bottom + 1.5 * sp))
+    for x0, x1 in _unexplained(clean, s)[:most]:
+        right = min(clean.shape[1], x1, x0 + int(40 * sp))
+        piece = np.where(clean[a:b, x0:right], 0, 255).astype(np.uint8)
+        found = ocr.read_image(Image.fromarray(piece), psm=7, scale=2.0)
+        texts = [re.sub(r"[^a-z0-9]", "", w.text.lower()) for w in found]
+        asked = _directive([w for w in texts if w])
+        if asked:
+            return " ".join(w.text for w in found if w.text.strip()), asked
+    return None
+
+
 def _own_heads(staves: list[StaffMap], clean: np.ndarray) -> None:
     """A head between two staves is found by both: the note on the ledger lines of one is, for the other, a note far
     away on lines that are not its own. It belongs to the staff its ledger lines lead to, else to the nearer one."""
@@ -430,10 +503,18 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
             symbols.keep_likely(staves)
         _own_heads(staves, clean)
         for s in staves:  # once each head is on its own staff
+            last = max(s.barlines, default=None)
+            if last is not None and s.right - last <= COURTESY * s.spacing:  # a courtesy key or time, no music
+                s.noteheads = [n for n in s.noteheads if n.x <= last + 0.3 * s.spacing]
+                s.marks = [m for m in s.marks if m.cx <= last + 0.3 * s.spacing]
             if not headnet.reads_accidentals():
                 s.symbols += symbols.accidentals(clean, s, s.noteheads, s.symbols)
             if s.marks:  # the network knows rests, dots and flags: the written values can be read
                 s.values = values.read(clean, s, s.noteheads, s.marks)
+            said = _says(clean, s) if words is None else None  # words where no music was read: "Col Celli"
+            if said:
+                s.says, (kind, named) = said
+                s.doubles = named if kind == "col" else None
         values.triplets(staves)
 
     pm = PageMap(page, w, h, dpi, staves=staves, systems=systems)

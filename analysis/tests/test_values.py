@@ -137,3 +137,65 @@ def test_labels_of_the_rhythm_check():
     assert rhythmcheck.label(rhythm.Event(Fraction(0), Fraction(3))) == "s compás"
     grace = rhythm.Event(Fraction(0), Fraction(0), [rhythm.Note(30, 0, head)], value=Fraction(1, 2), grace=True)
     assert rhythmcheck.label(grace) == "a8"
+
+
+def test_a_bar_takes_the_rhythm_of_a_staff_with_the_same_columns():
+    from collections import Counter
+
+    eighth = rhythm.Event(Fraction(0), Fraction(1, 2), [rhythm.Note(30, 0, Head(10, 0, "filled"))], x=10,
+                          value=Fraction(1, 2))
+    quarter_rest = rhythm.Event(Fraction(0), Fraction(1), x=40, value=Fraction(1))
+    beamed = values.Chord([Head(10, 0, "filled")], 10, stem_x=10, tip=0, up=True, beams=0, group=3)
+    alone = values.Chord([Head(10, 0, "filled")], 10, stem_x=10, tip=0, up=True, beams=1, group=4)
+    groups = Counter({3: 2, 4: 1})
+    assert rhythm._may_take(beamed, eighth, groups)  # a quarter as read becomes the eighth above it
+    quarter = rhythm.Event(Fraction(0), Fraction(1), [rhythm.Note(30, 0, Head(10, 0, "filled"))], x=10, value=Fraction(1))
+    assert not rhythm._may_take(alone, quarter, groups)  # a note with its own flag does not become longer
+    assert rhythm._may_take(values.Rest("rest_quarter", 40, 0), quarter_rest, groups)
+    assert not rhythm._may_take(values.Rest("rest_8th", 40, 0), quarter_rest, groups)  # rests must agree
+
+
+def test_a_rest_off_its_place_means_two_voices():
+    up = values.Chord([Head(10, 100, "filled")], 10, stem_x=16, tip=60, up=True, beams=0)
+    down = values.Chord([Head(40, 125, "filled")], 40, stem_x=34, tip=165, up=False, beams=0)
+    low_rest = values.Rest("rest_quarter", 10, 135)  # a voice's rest two spaces below the middle (115)
+    assert rhythm._voices([up, down], [low_rest], middle=115, sp=10, room=Fraction(2)) is not None
+    mid_rest = values.Rest("rest_quarter", 10, 115)  # in its place: one voice
+    assert rhythm._voices([up, down], [mid_rest], middle=115, sp=10, room=Fraction(2)) is None
+
+
+def test_col_parte_names():
+    from caesura_analysis.score import layout
+
+    assert layout._instrument("uelli") == "cello" and layout._instrument("bassi") == "double_bass"
+    assert layout._instrument("fagotti") == "bassoon" and layout._instrument("legno") == ""
+    assert layout._directive(["7", "1", "vol", "gelli", "4"]) == ("col", "cello")  # "Col Celli" as a scan reads it
+    assert layout._directive(["coi", "bassi"]) == ("col", "double_bass")
+    assert layout._directive(["col", "legno"]) is None  # a way to play, not a part
+    assert layout._directive(["tacet"]) == ("tacet", None)
+    assert layout._directive(["dolce"]) is None
+
+
+def test_a_doubling_lasts_until_the_staff_plays_its_own_notes():
+    s = StaffMap(index=0, top=100, bottom=140, left=0, right=1000)
+    s.instrument = "double_bass"
+    s.doubles = "cello"
+    carried: dict = {}
+    assert rhythm.doubling(s, carried) == "cello"
+    later = StaffMap(index=5, top=600, bottom=640, left=0, right=1000)  # the same instrument in the next system
+    later.instrument, later.values = "double_bass", values.Values()
+    assert rhythm.doubling(later, carried) == "cello"
+    later.values = values.Values([values.Chord([Head(10, 620, "filled")], 10, stem_x=16, tip=580, up=True)])
+    assert rhythm.doubling(later, carried) is None  # notes of its own: the doubling is over
+
+
+def test_two_lines_run_together_are_cut_apart():
+    from caesura_analysis.score import pages
+
+    fill = np.zeros(40)
+    for y in (10, 11, 12, 13, 14, 15, 16):  # two lines at 10-11 and 15-16 with notes between them
+        fill[y] = 0.8
+    fill[13] = 0.45
+    parts = pages._split_lines(np.arange(10, 17), fill, 5.0)
+    assert len(parts) == 2
+    assert len(pages._split_lines(np.arange(10, 13), fill, 5.0)) == 1  # one line, as thick as lines are

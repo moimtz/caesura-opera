@@ -27,6 +27,7 @@ import numpy as np
 from caesura_analysis.score.symbols import Head, Symbol, beams
 
 REACH = 7.0  # spaces above and below the staff where stems are followed
+GRACE_SURE = 0.35  # least likelihood of a small head to be a grace note (measured on hand-checked pages)
 STEM = 2.2  # least length of a stem, in spaces
 SIDE = (0.2, 1.0)  # how far from a head's centre its stem may stand, in spaces
 REST = {"rest_whole": Fraction(4), "rest_half": Fraction(2), "rest_quarter": Fraction(1), "rest_8th": Fraction(1, 2),
@@ -124,7 +125,7 @@ def _stem(up: np.ndarray, down: np.ndarray, x: int, y: int, sp: float) -> tuple[
 
 def _strokes(dark: np.ndarray, stem_x: int, tip: int, going_up: bool, room: float, sp: float) -> int:
     """How many thick strokes leave a stem at its tip (beams or the strokes of a flag), counted on the side that has
-    most, a little away from the stem."""
+    most, a little away from the stem; a block of beams run together counts as the beams it is thick enough for."""
     h, w = dark.shape
     step = 1 if going_up else -1  # from the tip toward the heads
     a = tip - step * int(0.25 * sp)
@@ -141,7 +142,9 @@ def _strokes(dark: np.ndarray, stem_x: int, tip: int, going_up: bool, room: floa
             col = dark[lo:hi, c]
             runs = np.diff(np.concatenate([[0], col.astype(np.int8), [0]]))
             starts, ends = np.flatnonzero(runs == 1), np.flatnonzero(runs == -1)
-            counts.append(sum(1 for s0, e0 in zip(starts, ends) if 0.2 * sp <= e0 - s0 <= 0.9 * sp))
+            # beams a scan has run together count by how many fit in their thickness (one is half a space, every 0.75)
+            counts.append(sum(max(1, round((e0 - s0 + 0.25 * sp) / (0.75 * sp))) for s0, e0 in zip(starts, ends)
+                              if 0.2 * sp <= e0 - s0 <= 2.6 * sp))
         if counts:
             most = max(most, min(counts))
     return min(most, 4)
@@ -206,9 +209,32 @@ def read(clean: np.ndarray, s, heads: list[Head], marks: list[Symbol]) -> Values
                 a.heads += b.heads
                 chords.remove(b)
 
+    # a grace note is fairly sure and stands right before a plain one; a small head that is not one is a plain note when it
+    # has a stem, and a smudge taken for a head when it has none
+    for ch in list(chords):
+        if not ch.grace:
+            continue
+        if max(h.like for h in ch.heads) >= GRACE_SURE and any(not o.grace and 0 < o.x - ch.x <= 5 * sp for o in chords):
+            continue
+        if ch.stem_x is None:
+            chords.remove(ch)
+        for h in ch.heads:
+            h.grace = False
     flags = [m for m in marks if m.kind.startswith("flag_")]
     for ch in chords:
         ch.x = int(round(np.median([h.x for h in ch.heads])))
+        if ch.stem_x is None and ch.kind == "filled" and not ch.grace:
+            # a flag where the tip of its stem would be: a flagged note whose stem was not seen (up: right and above,
+            # down: from its left side and below)
+            h = ch.heads[0]
+            for going_up, dy in ((True, -1), (False, 1)):
+                near = [f for f in flags if (0.2 <= (f.cx - h.x) / sp <= 1.8 if going_up else -0.9 <= (f.cx - h.x) / sp
+                                             <= 0.9) and 1.5 <= dy * (f.cy - h.y) / sp <= 4.0]
+                if near:
+                    f = min(near, key=lambda f: abs(f.cx - h.x))
+                    ch.stem_x = int(h.x + (0.55 if going_up else -0.55) * sp) - x0
+                    ch.tip, ch.up = int(f.cy + dy * 0.5 * sp) - y0, going_up
+                    break
         if ch.stem_x is None:
             continue
         ys = [h.y - y0 for h in ch.heads]
@@ -329,8 +355,8 @@ def triplets(staves: list) -> None:
             continue
         own = min((s for s in staves if s.values is not None),
                   key=lambda s: max(0.0, s.top - t.cy, t.cy - s.bottom), default=None)
-        if own is None:
-            continue
+        if own is None or t.score < 0.5 or max(own.top - t.cy, t.cy - own.bottom) > 3.0 * own.spacing:
+            continue  # without a beam, a 3 must be sure and near its staff (an S of the text above looks like one)
         loose = sorted([c for c in own.values.chords if not c.grace and id(c) not in beamed] + own.values.rests,
                        key=lambda e: e.x)
         if len(loose) < 3:

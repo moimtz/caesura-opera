@@ -42,10 +42,10 @@ def _read_label(item) -> str:
     return ("s" if isinstance(item, values.Rest) else "a" if item.grace else "") + text
 
 
-def bars_of(pdf: str, pm: PageMap, time: str | None) -> tuple[list[dict], str | None]:
+def bars_of(pdf: str, pm: PageMap, time: str | None, carried: dict | None = None) -> tuple[list[dict], str | None]:
     """Each bar of each staff of a page as read, on the page as printed: its frame, whether it adds up, its time (marked
     when no sign gave it), and the labels of its notes and rests."""
-    systems, time_after, reasons = rhythm.read_page(pdf, pm, time)
+    systems, time_after, reasons = rhythm.read_page(pdf, pm, time, carried)
     inferred = {int(r.split(":")[0].split()[1]) - 1 for r in reasons}
     out, k, before = [], 0, None
     for sb in systems:
@@ -65,6 +65,7 @@ def bars_of(pdf: str, pm: PageMap, time: str | None) -> tuple[list[dict], str | 
                     "staff": s.index, "box": [x0, round(pm.on_page(x0, s.top - 0.6 * sp)), x1,
                                               round(pm.on_page(x0, s.bottom + 0.6 * sp))],
                     "sums": rhythm.sums(events, room), "notes": any(not e.rest for e in events),
+                    "borrowed": any(e.borrowed for e in events),
                     "time": when, "show_time": changed and s is sb.staves[0], "inferred": k in inferred,
                     "labels": labels,
                 })
@@ -75,19 +76,22 @@ def bars_of(pdf: str, pm: PageMap, time: str | None) -> tuple[list[dict], str | 
 def write(pdf: str, maps: list[PageMap], name_: str) -> Path:
     out = REPO_ROOT / "data" / "analysis" / name_
     (out / "check").mkdir(parents=True, exist_ok=True)
-    sections, time = [], None
+    sections, time, carried = [], None, {}
     reading = hashlib.sha1()  # marks are kept by the number of a bar: another reading numbers them otherwise
     for pm in maps:
         scale = DPI / pm.dpi
         picture = f"check/{pm.page + 1:04d}.png"
         pages.picture(pdf, pm.page, DPI).save(out / picture)
         w, h = int(pm.width * scale), int(pm.height * scale)
-        found, time = bars_of(pdf, pm, time)
+        found, time = bars_of(pdf, pm, time, carried)
+        notes = [(s.header_end, round(pm.on_page(s.header_end, s.top - 0.4 * s.spacing)), s.says +
+                  (f" → toca con {s.doubles or 'el pentagrama de arriba'}" if s.doubles is not None else ""))
+                 for s in pm.staves if s.says]
         reading.update(json.dumps([pm.page, [b["box"] for b in found]]).encode())
         parts = []
         for i, b in enumerate(found):
             left, t, r, bt = (v * scale for v in b["box"])
-            kind = "sums" if b["sums"] else "doubt"
+            kind = ("sums borrowed" if b["borrowed"] else "sums") if b["sums"] else "doubt"
             parts.append(f'<rect class="bar {kind}" data-i="{i}" data-notes="{int(b["notes"])}" data-sums="{int(b["sums"])}" '
                          f'x="{left:.1f}" y="{t:.1f}" width="{r - left:.1f}" height="{bt - t:.1f}"/>')
             if b["show_time"] and b["time"]:
@@ -95,6 +99,8 @@ def write(pdf: str, maps: list[PageMap], name_: str) -> Path:
                              f'{"*" if b["inferred"] else ""}</text>')
             parts += [f'<text class="v{" raw" if raw else ""}" x="{x * scale:.1f}" y="{y * scale:.1f}">{html.escape(text)}</text>'
                       for x, y, text, raw in b["labels"]]
+        parts += [f'<text class="says" x="{x * scale:.1f}" y="{y * scale:.1f}">{html.escape(text)}</text>'
+                  for x, y, text in notes]
         sections.append(f"""
 <section data-page="{pm.page + 1}">
   <h2>Página {pm.page + 1} <small>{sum(b["notes"] for b in found)} compases con notas ·
@@ -108,11 +114,11 @@ body{{font-family:system-ui,sans-serif;margin:0;color:#222}}
 header{{position:sticky;top:0;background:#fff;border-bottom:1px solid #ddd;padding:8px 16px;z-index:2;display:flex;gap:18px;align-items:center;flex-wrap:wrap}}
 header b{{font-size:15px}} .pic{{overflow:auto;border:1px solid #ccc;margin:0 16px 24px}}
 section h2{{margin:16px;font-size:17px}} section h2 small{{font-weight:normal}} svg{{display:block}}
-.bar{{fill:transparent;stroke-width:1.5;cursor:pointer}} .bar.sums{{stroke:#2ea043}} .bar.doubt{{stroke:#ea580c;stroke-dasharray:5 3}}
+.bar{{fill:transparent;stroke-width:1.5;cursor:pointer}} .bar.sums{{stroke:#2ea043}} .bar.borrowed{{stroke:#2563eb;stroke-width:2.5}} .bar.doubt{{stroke:#ea580c;stroke-dasharray:5 3}}
 .bar.bad{{fill:rgba(220,38,38,.22);stroke:#dc2626;stroke-width:2.5;stroke-dasharray:none}}
 .bar.good{{fill:rgba(46,160,67,.18);stroke:#2ea043;stroke-width:2.5;stroke-dasharray:none}}
 .v{{font-size:10px;fill:#1d4ed8;pointer-events:none;paint-order:stroke;stroke:#fff;stroke-width:3px;text-anchor:middle}}
-.v.raw{{fill:#6b7280}} .labels-off .v{{display:none}} .time{{font-size:13px;font-weight:bold;fill:#6f42c1;paint-order:stroke;stroke:#fff;stroke-width:3px}}
+.v.raw{{fill:#6b7280}} .says{{font-size:12px;font-style:italic;fill:#b45309;paint-order:stroke;stroke:#fff;stroke-width:3px}} .labels-off .v{{display:none}} .time{{font-size:13px;font-weight:bold;fill:#6f42c1;paint-order:stroke;stroke:#fff;stroke-width:3px}}
 </style></head><body>
 <header><b>Revisar el ritmo: {html.escape(name_)}</b>
 <span>Clic en un compás: <span style="color:#dc2626">mal leído</span>; otro: <span style="color:#2ea043">bien</span>; otro: sin marca.</span>
@@ -121,8 +127,10 @@ section h2{{margin:16px;font-size:17px}} section h2 small{{font-weight:normal}} 
 <span id="all"></span><button id="save">Guardar marcas (JSON)</button></header>
 <p style="margin:8px 16px;color:#555">Sobre cada nota, su valor leído: 1 redonda, 2 blanca, 4 negra, 8 corchea, 16 semicorchea,
 32 fusa; un punto por puntillo; ³ tresillo; «s» delante, silencio («s compás», el de todo el compás); «a», nota de adorno. La
-segunda voz de un pentagrama va debajo de él. En morado, la métrica de los compases (con * cuando no la dio un signo impreso).
-Marco verde: lo leído suma la métrica; naranja punteado: no suma (en gris, lo que se leyó de cada nota y silencio). Un compás está bien solo si
+segunda voz de un pentagrama va debajo de él. En café, lo que se leyó escrito donde no había música («Col Celli») y
+lo que el lector entendió. En morado, la métrica de los compases (con * cuando no la dio un signo impreso).
+Marco verde: lo leído suma la métrica; azul: suma con las duraciones de otro pentagrama que tiene sus notas en las
+mismas columnas; naranja punteado: no suma (en gris, lo que se leyó de cada nota y silencio). Un compás está bien solo si
 cada nota y silencio tiene su valor y no falta ni sobra ninguno. Marca solo los que están mal y luego la casilla «revisada».</p>
 {"".join(sections)}
 <script>

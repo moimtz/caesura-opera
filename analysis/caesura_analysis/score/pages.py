@@ -147,26 +147,39 @@ def staves(pdf: str, page: int, dpi: int = 300) -> list[Staff]:
     rows = np.flatnonzero(row_fill > 0.42)
     # merge adjacent pixel rows into lines (a line is 1-3 px thick)
     groups = np.split(rows, np.flatnonzero(np.diff(rows) > 2) + 1) if len(rows) else []
-    lines = [int(round(float(np.average(g, weights=row_fill[g])))) for g in groups]
     thin_fill = either[:, margin:-margin].mean(axis=1)
 
-    def even(i: int) -> bool:
-        gaps = np.diff(lines[i:i + 5])
-        return len(gaps) == 4 and gaps.max() <= 1.5 * gaps.min() + 2 and gaps.min() >= 3
+    def staff_tops(groups: list[np.ndarray]) -> list[tuple[int, int]]:
+        """First and fifth line of each staff, from the bands of rows that are lines."""
+        lines = [int(round(float(np.average(g, weights=row_fill[g])))) for g in groups]
 
-    def thin(i: int) -> float:
-        """How much the five lines from i are as thin as staff lines (a beam along a line is thick)."""
-        return min(float(thin_fill[max(0, y - 1):y + 2].max()) for y in lines[i:i + 5])
-    tops: list[tuple[int, int]] = []  # first and fifth line of each staff
-    i = 0
-    while i + 4 < len(lines):
-        if even(i):
-            if i + 5 < len(lines) and even(i + 1) and thin(i + 1) > thin(i) + 0.1:
-                i += 1  # the first of the five was a beam over the staff
-            tops.append((lines[i], lines[i + 4]))
-            i += 5
-        else:
-            i += 1
+        def even(i: int) -> bool:
+            gaps = np.diff(lines[i:i + 5])
+            return len(gaps) == 4 and gaps.max() <= 1.5 * gaps.min() + 2 and gaps.min() >= 3
+
+        def thin(i: int) -> float:
+            """How much the five lines from i are as thin as staff lines (a beam along a line is thick)."""
+            return min(float(thin_fill[max(0, y - 1):y + 2].max()) for y in lines[i:i + 5])
+        found: list[tuple[int, int]] = []
+        i = 0
+        while i + 4 < len(lines):
+            if even(i):
+                if i + 5 < len(lines) and even(i + 1) and thin(i + 1) > thin(i) + 0.1:
+                    i += 1  # the first of the five was a beam over the staff
+                found.append((lines[i], lines[i + 4]))
+                i += 5
+            else:
+                i += 1
+        return found
+
+    tops = staff_tops(groups)
+    gaps = np.diff([float(np.mean(g)) for g in groups if len(g) <= 4]) if groups else np.zeros(0)
+    gaps = gaps[gaps < 20]
+    if len(gaps) >= 8:  # staves whose lines the notes ran together, found again with those lines cut apart
+        step = float(np.median(gaps))
+        more = staff_tops([part for g in groups for part in _split_lines(g, row_fill, step)])
+        tops += [(a, b) for a, b in more if not any(a <= d + 2 and b >= c - 2 for c, d in tops)]
+        tops.sort()
     if tops:
         tops += _hidden_staves(row_fill, tops)
         tops = _even(tops, thin_fill, row_fill)
@@ -179,6 +192,21 @@ def staves(pdf: str, page: int, dpi: int = 300) -> list[Staff]:
         if span and span[1] - span[0] > width * 0.25:
             found.append(Staff(int(top * scale), int(bottom * scale), int(span[0] * scale), int(span[1] * scale)))
     return found
+
+
+def _split_lines(rows: np.ndarray, fill: np.ndarray, step: float) -> list[np.ndarray]:
+    """A band of rows as tall as the space between two lines (`step`, the page's own) is two lines run together by the
+    notes between them: it is cut where it is least filled, when that dips well below the lines on both sides and the
+    two parts stand a space apart."""
+    if len(rows) < 5 or rows[-1] - rows[0] < 0.8 * step:
+        return [rows]
+    k = min(range(1, len(rows) - 1), key=lambda i: fill[rows[i]])
+    low, left, right = fill[rows[k]], fill[rows[:k]].max(), fill[rows[k + 1:]].max()
+    a, b = rows[:k], rows[k + 1:]
+    centre = lambda g: float(np.average(g, weights=fill[g]))  # noqa: E731
+    if low > 0.8 * min(left, right) or abs(centre(b) - centre(a) - step) > 0.3 * step:
+        return [rows]
+    return [a, b]
 
 
 def exact(s: Staff, dark: np.ndarray) -> Staff:
