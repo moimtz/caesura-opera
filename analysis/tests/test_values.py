@@ -108,3 +108,32 @@ def test_two_voices_are_read_when_one_does_not_add_up():
     one = [chord(10, 100, True), chord(30, 130, False)]  # stems that turn with the pitch: still one voice
     notes = {id(h): rhythm.Note(30, 0, h) for c in one for h in c.heads}
     assert {e.voice for e in rhythm.read_voices(one, [], notes, Fraction(2), middle=115, sp=10)} == {1}
+
+
+def test_the_time_of_each_bar():
+    two, three = Fraction(2), Fraction(3)
+    # a sign misread (2/4 taken for 4/4): the bars that follow it add up to 2/4
+    times, reasons = rhythm.metres(None, ["4/4", None, None, None], [two, two, two, None])
+    assert times == ["2/4"] * 4 and reasons
+    # a change that no sign shows, once three bars in a row agree on it
+    times, _ = rhythm.metres("2/4", [None] * 5, [two, three, three, three, None])
+    assert times == ["2/4", "3/4", "3/4", "3/4", "3/4"]
+    # one odd bar is not a change
+    times, reasons = rhythm.metres("2/4", [None] * 4, [two, three, two, two])
+    assert times == ["2/4"] * 4 and not reasons
+    # a sign that its bars bear out stays
+    assert rhythm.metres("2/4", [None, "3/4", None], [two, three, None])[0] == ["2/4", "3/4", "3/4"]
+
+
+def test_labels_of_the_rhythm_check():
+    from caesura_analysis.score import rhythmcheck
+
+    head = Head(0, 0, "filled")
+    note = rhythm.Event(Fraction(0), Fraction(3, 4), [rhythm.Note(30, 0, head)], value=Fraction(1, 2), dots=1)
+    assert rhythmcheck.label(note) == "8."
+    triplet = rhythm.Event(Fraction(0), Fraction(1, 6), [rhythm.Note(30, 0, head)], value=Fraction(1, 4), tuplet=3)
+    assert rhythmcheck.label(triplet) == "16³"
+    assert rhythmcheck.label(rhythm.Event(Fraction(0), Fraction(1), value=Fraction(1))) == "s4"
+    assert rhythmcheck.label(rhythm.Event(Fraction(0), Fraction(3))) == "s compás"
+    grace = rhythm.Event(Fraction(0), Fraction(0), [rhythm.Note(30, 0, head)], value=Fraction(1, 2), grace=True)
+    assert rhythmcheck.label(grace) == "a8"

@@ -20,34 +20,29 @@ from fractions import Fraction
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from caesura_analysis.score import layout, pitches, rhythm  # noqa: E402
+from caesura_analysis.score import layout, rhythm  # noqa: E402
 
 DPI = 300
 
 
 def read_pages(pdf: str, pages: list[int]) -> list[dict]:
-    """What the reader makes of some pages: per staff, per bar, its events (in inches, quarter notes as text)."""
+    """What the reader makes of some pages: per staff, per bar, its events (in inches, quarter notes as text), with the
+    time of each bar as `rhythm.read_page` gives it."""
     out, time = [], None
     for p in pages:
         pm = layout.build(pdf, p, DPI, words=[], notes="heads", label_ocr=False, band_ocr=False)
+        systems, time, _reasons = rhythm.read_page(pdf, pm, time)
         staves = []
-        spans = list(pitches.spans(pm))
-        guessed = rhythm.guess_time([(s, edges) for _, members, edges in spans for s in members])
-        for _system, members, edges in spans:
-            found = {s.index: pitches.written(s, edges) for s in members}
-            first = rhythm.first_place([w for f in found.values() for w in f])
-            printed = next((s.time for s in members if s.time), None)
-            time = printed or time or guessed  # none printed nor carried: the length most bars add up to
-            room = rhythm.metre_length(time)
-            for s in members:
-                bars = rhythm.bars(s, edges, found[s.index], room, first)
+        for sb in systems:
+            rooms = [rhythm.metre_length(q) for q in sb.times]
+            for s in sb.staves:
                 staves.append({
                     "top": s.top / DPI, "bottom": s.bottom / DPI, "spacing": s.spacing / DPI,
                     "bars": [{"x0": x0 / DPI, "x1": x1 / DPI, "room": str(room), "sums": rhythm.sums(evs, room),
                               "events": [{"onset": str(e.onset), "length": str(e.length), "read": e.read, "voice": e.voice,
                                           "x": e.x / DPI if e.x is not None else None,
                                           "heads": [[n.head.x / DPI, n.head.y / DPI] for n in e.notes]} for e in evs]}
-                             for (x0, x1), evs in zip(edges, bars)],
+                             for (x0, x1), evs, room in zip(sb.edges, sb.events[s.index], rooms)],
                 })
         out.append({"staves": staves})
     return out

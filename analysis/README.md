@@ -62,6 +62,8 @@ or in `C:\\Program Files\\Tesseract-OCR`.
 .\.venv\Scripts\python.exe -m caesura_analysis musicxml ..\tests\rigoletto.pdf --pages 20-23 --out ..\data\analysis\rigoletto\passage.mxl
 # every note read, named, over the page: a click marks it wrong or missing, and the page counts how many are right
 .\.venv\Scripts\python.exe -m caesura_analysis check ..\tests\rigoletto.pdf --pages 180
+# the values read in every bar, over the page: a click marks a bar wrong or right, and the page counts how many are right
+.\.venv\Scripts\python.exe -m caesura_analysis check-rhythm ..\tests\rigoletto.pdf --pages 180-181
 .\.venv\Scripts\python.exe -m caesura_analysis sound ..\data\analysis\don_giovanni\don_giovanni.mxl --bars 1-30 --tempo 60
 .\.venv\Scripts\python.exe -m caesura_analysis form ..\data\analysis\don_giovanni\don_giovanni.mxl
 ```

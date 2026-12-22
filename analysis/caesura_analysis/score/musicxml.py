@@ -183,21 +183,34 @@ def build(maps: list[PageMap], doubles: dict[int, list[tuple[int, int]]], change
     _add(coding, "software", "caesura-opera")
     _add(coding, "encoding-description", "Read from a picture. Pitches as they sound. A bar whose written values do not add up to its metre has its notes "
          "where they stand in it, and rests made up to fill it.")
-    _add(_add(identity, "miscellaneous"), "miscellaneous-field", language, name="sung-language")
+    misc = _add(identity, "miscellaneous")
+    _add(misc, "miscellaneous-field", language, name="sung-language")
     listed = _add(root, "part-list")
     for k, name in enumerate(kept, 1):
         _add(_add(listed, "score-part", id=f"P{k}"), "part-name", name)
     voices = {name for _, _, parts, _ in systems for name, s in parts.items() if s.voice}
-    # the bars before the first printed time signature, read as the length most of them add up to
+    # the time of every bar: printed at the start of a system or after a barline, carried, or shown by the bars themselves
     before = []
     for _, _, parts, edges in systems:
         if any(s.time for s in parts.values()):
             break
         before += [(s, edges) for s in parts.values()]
-    guessed = rhythm.guess_time(before) if before else None
+    printed, seen, places = [], [], []
+    for m, y, parts, edges in systems:
+        staves = list(parts.values())
+        new = [c for c in changes.get(m.page, []) if c.system == y and not c.courtesy and c.time]
+        for k, (a, _b) in enumerate(edges):
+            after = next((c.time for c in new if abs(c.x - a) <= 20), None)
+            printed.append(after or (next((q.time for q in staves if q.time), None) if not k else None))
+            places.append((m.page, y, k))
+        seen += rhythm.evidence(staves, edges)
+    times, reasons = rhythm.metres(rhythm.guess_time(before) if before else None, printed, seen)
+    bar_time = dict(zip(places, times))
+    for reason in reasons:
+        _add(misc, "miscellaneous-field", reason, name="time-inferred")
     for k, name in enumerate(kept, 1):
         _part(_add(root, "part", id=f"P{k}"), name, systems, doubles, changes, k == 1, name in voices, announced, repeats or {},
-              guessed)
+              bar_time)
     return root, where
 
 
@@ -221,8 +234,8 @@ def _texts_of(m: PageMap, y: int, edges: list[tuple[int, int]]) -> dict[int, lis
 
 
 def _part(part: ET.Element, name: str, systems: list, doubles: dict, changes: dict, first: bool, sings: bool,
-          announced: dict, repeats: dict, guessed: str | None = None) -> None:
-    """`guessed`: the time signature to begin with when none is printed at the start (`rhythm.guess_time`)."""
+          announced: dict, repeats: dict, bar_time: dict | None = None) -> None:
+    """`bar_time`: the time of each bar, by (page, system, bar), as `rhythm.metres` gives it."""
     number, key, time, clef, last_page, shown_tempo = 0, None, None, None, None, ""
     begins = False  # a repeat begins at the barline that ended the bar before
     for m, y, parts, edges in systems:
@@ -254,9 +267,8 @@ def _part(part: ET.Element, name: str, systems: list, doubles: dict, changes: di
                 last_page = m.page
             change = next((c for x, c in new.items() if abs(x - a) <= 20), None)
             # a new time read at the start of the system, or after a barline in it
-            fresh = change.time if change and change.time else printed if not k and printed else None
-            if number == 1 and not fresh:
-                fresh = guessed
+            fresh = (bar_time or {}).get((m.page, y, k)) or (change.time if change and change.time else
+                                                              printed if not k and printed else None)
             new_key = now if not k and now != key else change.key if change and change.key is not None and change.key != key else None
             # the clef the bar's first note is read in: one written inside the staff counts from there on
             first_x = min((n.x for n in s.noteheads if a <= n.x < b), default=b) if s is not None else b

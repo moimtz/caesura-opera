@@ -87,6 +87,67 @@ def guess_time(spans: list[tuple[StaffMap, list[tuple[int, int]]]], least: float
     return METRES.get(length) if count >= max(3, least * sum(totals.values())) else None
 
 
+def _total(items: list) -> Fraction:
+    return sum((e.value for e in items if not (isinstance(e, written.Chord) and e.grace)), Fraction(0))
+
+
+def staff_total(s: StaffMap, x0: int, x1: int) -> Fraction | None:
+    """How long what was read in one bar of a staff lasts: as one voice, or as two voices that agree; None without notes."""
+    chords = [c for c in s.values.chords if x0 <= c.x < x1] if s.values is not None else []
+    if not any(not c.grace for c in chords):
+        return None
+    rests = [q for q in s.values.rests if x0 <= q.x < x1]
+    one = _total([*chords, *rests])
+    split = _voices(chords, rests, (s.top + s.bottom) / 2, s.spacing, one)
+    if split:
+        (a, ra), (b, rb) = split
+        if _total([*a, *ra]) == _total([*b, *rb]):
+            return _total([*a, *ra])
+    return one
+
+
+def evidence(staves: list[StaffMap], edges: list[tuple[int, int]]) -> list[Fraction | None]:
+    """For each bar of a system, the length that most of its staves with notes add up to (at least half of them, and two;
+    one when the system has one staff); None when they do not agree."""
+    out: list[Fraction | None] = []
+    for x0, x1 in edges:
+        totals = [t for t in (staff_total(s, x0, x1) for s in staves) if t is not None]
+        if not totals:
+            out.append(None)
+            continue
+        length, count = Counter(totals).most_common(1)[0]
+        out.append(length if count >= max(min(2, len(staves)), len(totals) / 2) else None)
+    return out
+
+
+def metres(time: str | None, printed: list[str | None], seen: list[Fraction | None],
+           run: int = 3) -> tuple[list[str | None], list[str]]:
+    """The time of each bar of a stretch of bars: the one printed at it, else the one before; and a change that no sign
+    shows when `run` bars in a row (those that tell) add up to another common metre. With the reasons for those."""
+    out: list[str | None] = []
+    reasons: list[str] = []
+    for k, (sign, length) in enumerate(zip(printed, seen)):
+        ahead = [q for q in seen[k:] if q is not None][:run]
+        agreed = ahead[0] if len(ahead) == run and len(set(ahead)) == 1 and ahead[0] in METRES else None
+        if sign:
+            time = sign
+            if agreed is not None and agreed != metre_length(sign):  # a sign misread: 2/4 taken for 4/4
+                time = _like(sign, agreed)
+                reasons.append(f"bar {k + 1}: the sign reads {sign}, but {run} bars in a row add up to {time}")
+        elif length is not None and length != metre_length(time) and agreed == length:
+            reasons.append(f"bar {k + 1}: {METRES[length]} with no sign: {run} bars in a row add up to it, not to {time}")
+            time = METRES[length]
+        out.append(time)
+    return out, reasons
+
+
+def _like(sign: str, length: Fraction) -> str:
+    """A time of this length written as near the sign as can be: with its lower number when it allows it."""
+    down = int(sign.split("/")[1]) if "/" in sign and sign.split("/")[1].isdigit() else 4
+    up = length * down / 4
+    return f"{up}/{down}" if up.denominator == 1 else METRES[length]
+
+
 def first_place(found: list[tuple[int, float, int, int, str]]) -> float:
     """Where the first note of a bar stands, as a share of the bar, judged from all the notes of a system."""
     places = sorted(p for _bar, p, *_ in found)
@@ -249,3 +310,44 @@ def sums(events: list[Event], room: Fraction) -> bool:
             return False
         voices[e.voice] = voices.get(e.voice, Fraction(0)) + e.length
     return bool(voices) and all(v == room for v in voices.values())
+
+
+@dataclass
+class SystemBars:
+    """The bars of one system as read: its staves, where its bars are, the time of each, and each staff's events by bar."""
+    system: int
+    staves: list[StaffMap]
+    edges: list[tuple[int, int]]
+    times: list[str | None]
+    events: dict[int, list[list[Event]]]  # by staff index
+
+
+def read_page(pdf: str, pm, time: str | None = None) -> tuple[list[SystemBars], str | None, list[str]]:
+    """Every bar of a page read, with the time of each: printed at the start of its system or after its barline, else the
+    one before (`time`, from the page before), else the one its bars show (`metres`); before any, the length most bars of
+    the page add up to. Also the time in force at its end and the reasons for the times that no sign gave."""
+    from caesura_analysis.score import changes, pitches
+
+    spans = list(pitches.spans(pm))
+    new = [c for c in changes.on_page(pdf, pm) if c.time and not c.courtesy]
+    printed: list[str | None] = []
+    seen: list[Fraction | None] = []
+    for y, members, edges in spans:
+        for k, (x0, _x1) in enumerate(edges):
+            at_start = next((s.time for s in members if s.time), None) if not k else None
+            after = next((c.time for c in new if c.system == y and abs(c.x - x0) <= 20), None)
+            printed.append(after or at_start)
+        seen += evidence(members, edges)
+    time = time or guess_time([(s, edges) for _, members, edges in spans for s in members])
+    times, reasons = metres(time, printed, seen)
+    out, at = [], 0
+    for y, members, edges in spans:
+        found = {s.index: pitches.written(s, edges) for s in members}
+        first = first_place([w for f in found.values() for w in f])
+        here = times[at:at + len(edges)]
+        at += len(edges)
+        rooms = [metre_length(q) for q in here]
+        out.append(SystemBars(y, members, edges, here, {s.index: bars(s, edges, found[s.index], rooms, first)
+                                                         for s in members}))
+    return out, (times[-1] if times else time), reasons
+

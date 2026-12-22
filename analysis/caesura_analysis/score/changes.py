@@ -1,6 +1,9 @@
 """Changes of key and time inside a system. Their symbols stand in a column of their own right after a barline, on every
 staff, so that column is read like the one that opens the system (score/header.py). The last one of a system is the courtesy
-one: after the last barline, with no music behind it, it announces what the next system begins with."""
+one: after the last barline, with no music behind it, it announces what the next system begins with.
+
+The time often changes from one bar to the next, after a plain barline: every barline is looked at for a new time. A new key
+is taken only after a double barline (or as a courtesy one): after a plain one, the accidentals of the notes look like one."""
 
 from __future__ import annotations
 
@@ -13,7 +16,7 @@ from PIL import Image
 from caesura_analysis.score import header, pages, symbols
 from caesura_analysis.score.layout import PageMap
 
-VERSION = 4
+VERSION = 5
 NATURAL = 0xE261
 AGREE = 0.5  # share of the staves that must say the same
 FOR_A_KEY = 3  # staves that a new key alone needs: in fewer, the accidentals of the notes look like one
@@ -115,15 +118,20 @@ def on_page(pdf: str, pm: PageMap, doubles: list[tuple[int, int]] = ()) -> list[
             continue
         sp, start = staves[0].spacing, float(np.median([s.header_end for s in staves]))
         lines = {x for s, x in doubles if s == sy.index} | set(staves[0].barlines[-1:])
-        places += [(sy, staves, x) for x in sorted(lines) if x > start + sp and sy.right - x >= 1.5 * sp]
+        plain = set(staves[0].barlines) - lines
+        places += [(sy, staves, x, x in plain) for x in sorted(lines | plain) if x > start + sp and sy.right - x >= 1.5 * sp]
     if not places:
         return []
     dark = np.asarray(Image.open(pages.render(pdf, pm.page, pm.dpi)).convert("L")) < 140
     clean = symbols.erase_lines(dark, pm.staves)
     found = []
-    for sy, staves, x in places:
+    for sy, staves, x, plain in places:
         sp = staves[0].spacing
         change = _column(clean, staves, x, sy.right - x <= LONGEST * sp)
+        if change and plain:  # after a plain barline only a new time is believed
+            change.key = None
+            if change.time is None:
+                continue
         if change:
             change.courtesy = change.courtesy and sy.right - change.end <= EMPTY * sp
             found.append(change)

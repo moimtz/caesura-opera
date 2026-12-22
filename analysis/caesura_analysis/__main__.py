@@ -15,6 +15,7 @@
                                    (several files are one after the other); Audacity labels, to import in the app
     structure <score.pdf> [--reference <ref.json>]   the structure read from a full score (and how it matches)
     check <score.pdf> --pages 150,151                 the notes read over the page, to mark the wrong ones by eye
+    check-rhythm <score.pdf> --pages 150-154          the rhythm read in each bar, to mark the wrong bars by eye
     musicxml <score.pdf> [--pages 80-90] [--language it] [--out x.mxl]   the score (or a passage) as MusicXML (see score/musicxml.py)
     sound <score.mxl> [--bars 120-160] [--tempo 90]  what was read, as a WAV, to judge it by ear
     form <score.mxl|.musicxml> [--out x.html]        the form of a piece: its tree, with the reasons for each part
@@ -76,6 +77,10 @@ def main(argv: list[str] | None = None) -> int:
     ck.add_argument("pdf", type=Path)
     ck.add_argument("--pages", required=True, help="1-based pages: 150,151")
     ck.add_argument("--language", default="it", help="the sung one")
+    cr = sub.add_parser("check-rhythm")
+    cr.add_argument("pdf", type=Path)
+    cr.add_argument("--pages", required=True, help="1-based pages, in order: 150-154")
+    cr.add_argument("--language", default="it", help="the sung one")
     mx = sub.add_parser("musicxml")
     mx.add_argument("pdf", type=Path)
     mx.add_argument("--language", default="it", help="the sung one")
@@ -155,6 +160,12 @@ def main(argv: list[str] | None = None) -> int:
 
         languages.use(args.language)
         print(check.write(str(args.pdf), music.map_pages(str(args.pdf), _page_list(args.pages), notes="heads"), args.pdf.stem))
+    elif args.command == "check-rhythm":
+        from caesura_analysis.score import languages, music, rhythmcheck
+
+        languages.use(args.language)
+        maps = music.map_pages(str(args.pdf), _page_list(args.pages), notes="heads")
+        print(rhythmcheck.write(str(args.pdf), maps, args.pdf.stem))
     elif args.command == "musicxml":
         from caesura_analysis.tasks.score_cuts import auto
 
