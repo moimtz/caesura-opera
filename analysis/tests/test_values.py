@@ -199,3 +199,22 @@ def test_two_lines_run_together_are_cut_apart():
     parts = pages._split_lines(np.arange(10, 17), fill, 5.0)
     assert len(parts) == 2
     assert len(pages._split_lines(np.arange(10, 13), fill, 5.0)) == 1  # one line, as thick as lines are
+
+
+def test_two_values_on_one_stem_are_two_voices():
+    half, black = Head(10, 100, "half"), Head(10, 120, "filled")
+    shared = values.Chord([half, black], 10, stem_x=16, tip=60, up=True, beams=0)
+    quarter = values.Chord([Head(30, 120, "filled")], 30, stem_x=24, tip=160, up=False, beams=0)
+    notes = {id(h): rhythm.Note(30, 0, h) for h in (half, black, *quarter.heads)}
+    events = rhythm.read_voices([shared, quarter], [], notes, Fraction(2), middle=115, sp=10)
+    assert rhythm.sums(events, Fraction(2))
+    assert [(e.voice, e.length) for e in events] == [(1, 2), (2, 1), (2, 1)]  # a half above two quarters
+
+
+def test_a_whole_note_beside_a_stemmed_chord_is_another_voice():
+    whole = values.Chord([Head(10, 100, "whole")], 10)
+    halves = [values.Chord([Head(x, 125, "half")], x, stem_x=x - 6, tip=165, up=False) for x in (12, 50)]
+    split = rhythm._voices([whole, *halves], [], middle=115, sp=10, room=Fraction(4))
+    assert split is not None
+    (high, _), (low, _) = split
+    assert high == [whole] and low == halves

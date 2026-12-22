@@ -15,7 +15,7 @@ that fill what is left are made up. A bar counts as adding up to its metre only 
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from caesura_analysis.score import values as written
@@ -252,16 +252,50 @@ def _exact(events: list[Event] | None) -> bool:
     return events is not None and all(e.read for e in events)
 
 
+def _shared(chords: list[written.Chord]) -> tuple[list[written.Chord], dict[int, bool]]:
+    """Chords whose heads on one stem are hollow and black are two voices sharing the stem: each is split in two, one
+    for each kind of head; the part whose heads stand higher is the upper voice's. Returns the chords and, for each
+    part, whether it is the upper one."""
+    out: list[written.Chord] = []
+    upper: dict[int, bool] = {}
+    for c in chords:
+        kinds = {h.kind for h in c.heads if not h.grace}
+        if c.stem_x is None or not {"half", "filled"} <= kinds:
+            out.append(c)
+            continue
+        parts = [replace(c, heads=[h for h in c.heads if h.kind == k]) for k in ("half", "filled")]
+        high = min(parts, key=lambda p: sum(h.y for h in p.heads) / len(p.heads))
+        for p in parts:
+            upper[id(p)] = p is high
+            out.append(p)
+    return out, upper
+
+
 def _voices(chords: list[written.Chord], rests: list[written.Rest], middle: float, sp: float,
             room: Fraction) -> tuple[tuple[list, list], tuple[list, list]] | None:
     """The bar as two voices, as engravers write them: the upper with its stems up, the lower with its stems down; a
     rest above the middle line is the upper voice's, below it the lower's, and on it the voice's that falls short.
     Two voices only when the bar shows them: two stems at one place, one up and one down, or a rest set above or below
-    where a rest of one voice stands (`REST_HOME`). Else (stems that turn with the pitch) None: one voice."""
-    up = [c for c in chords if c.up or (c.up is None and c.heads[0].y < middle)]
-    down = [c for c in chords if not any(c is u for u in up)]
+    where a rest of one voice stands (`REST_HOME`), or two values at one place: hollow and black heads on one stem
+    (`_shared`), or a whole note beside a stemmed chord (the higher of the two is the upper voice). Else (stems that turn
+    with the pitch) None: one voice."""
+    chords, shared = _shared(chords)
     stems = [c for c in chords if c.stem_x is not None and not c.grace]
-    facing = any(a.up and b.up is False and abs(a.x - b.x) <= 1.4 * sp for a in stems for b in stems)
+    wholes = [c for c in chords if c.stem_x is None and c.kind == "whole"]
+    beside = {id(w): min(h.y for c in stems if abs(c.x - w.x) <= 1.4 * sp for h in c.heads)
+              for w in wholes if any(abs(c.x - w.x) <= 1.4 * sp for c in stems)}
+
+    def upper(c: written.Chord) -> bool:
+        if id(c) in shared:
+            return shared[id(c)]
+        if id(c) in beside:
+            return min(h.y for h in c.heads) < beside[id(c)]
+        return bool(c.up) or (c.up is None and c.heads[0].y < middle)
+
+    up = [c for c in chords if upper(c)]
+    down = [c for c in chords if not upper(c)]
+    facing = bool(shared) or bool(beside) or any(
+        a.up and b.up is False and abs(a.x - b.x) <= 1.4 * sp for a in stems for b in stems)
     def off(q: written.Rest) -> float:
         """How far a rest stands from where it stands in a staff of one voice, in spaces (down is more)."""
         return (q.y - middle) / sp - REST_HOME.get(q.kind, 0.0)
