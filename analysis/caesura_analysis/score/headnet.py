@@ -40,7 +40,7 @@ MARK_SURE = 0.35  # least likelihood of a peak to be a mark for the rhythm (meas
 # dots and flags are small and faint on real scans: taken from a lower likelihood (measured on hand-checked pages)
 SURE_OF = {"dot": 0.25, "flag_1": 0.25, "flag_2": 0.25, "flag_3": 0.25}
 MARKS = ("sharp", "flat", "natural")
-SURE = 0.2  # least likelihood of a peak to be a head (measured on benchmarks and hand-checked pages)
+SURE = 0.3  # least likelihood of a peak to be a head (measured on benchmarks and hand-checked pages)
 USE = os.environ.get("CAESURA_HEADNET", "1") != "0"
 ACCIDENTALS = os.environ.get("CAESURA_NET_ACCIDENTALS", "0") == "1"  # its accidentals are not good enough yet
 HOLLOW_BY_RULES = os.environ.get("CAESURA_NET_HOLLOW", "0") == "0"  # half and whole notes by the rules

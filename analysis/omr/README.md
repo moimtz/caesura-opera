@@ -16,6 +16,10 @@ staccato dots): no published music, so the weights carry no one's work. Each sco
 Leland), with tremolos added to some notes, then blurred, given noise, thinned or thickened and made black and white,
 like a scan. The centre of each symbol is the centre of its glyph's box in the font.
 
+`gentrain.py` can also wear the pages like old scans (uneven ink, white specks, dust) and write stray words near and over
+the staves. A network trained that way was better on worn generated pages but not on real ones, so the model in the
+reader is still the one trained without them.
+
 ## Making it again
 
 The tools need their own environment (they are not part of the reader). With an NVIDIA graphics card, take torch from

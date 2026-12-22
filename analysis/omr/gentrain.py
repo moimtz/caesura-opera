@@ -122,6 +122,46 @@ def marks_of(svg: str, font: str) -> tuple[list, list, float, float, list]:
     return staves, marks, vb[2], width, vb
 
 
+LETTERS = "aabcdeeefgiilllmnnooprrsstttuuvz"
+
+
+def words(img: Image.Image, staves: list, sx: float, rng: random.Random) -> None:
+    """Words of random letters near the staves and now and then over them, as the text of a real score (names, sung
+    text, directions): no mark is made of them, so that the network learns to leave letters alone."""
+    from PIL import ImageDraw, ImageFont
+
+    draw = ImageDraw.Draw(img)
+    for top, bottom in rng.sample(staves, min(len(staves), rng.randint(2, 8))):
+        sp = (bottom - top) / 4 * sx
+        font = ImageFont.load_default(size=max(8, int(sp * rng.uniform(1.0, 2.4))))
+        for _ in range(rng.randint(1, 6)):
+            text = "".join(rng.choice(LETTERS) for _ in range(rng.randint(2, 9)))
+            if rng.random() < 0.3:
+                text = text.capitalize() + rng.choice(["", ".", "!", ":"])
+            x = rng.uniform(0.05, 0.9) * img.width
+            y = rng.choice([top * sx - rng.uniform(1.5, 4) * sp, bottom * sx + rng.uniform(0.8, 3) * sp,
+                            top * sx + rng.uniform(0, 3) * sp])  # above, below, or on the staff
+            draw.text((x, y), text, fill=0, font=font)
+
+
+def scanned(a: np.ndarray, rng: random.Random, seed: int) -> np.ndarray:
+    """A page as a worn scan makes it (grey values at 600 dpi, after the blur): ink stronger here and fainter there,
+    strokes broken by white specks, dust. Nothing moves: the centres of the marks stay true."""
+    g = np.random.default_rng(seed)
+    ink = 255 - a
+    if rng.random() < 0.5:  # uneven ink, over a few centimetres
+        field = g.uniform(0.6, 1.3, (max(2, a.shape[0] // 400), max(2, a.shape[1] // 400)))
+        ink = ink * ndimage.zoom(field, (a.shape[0] / field.shape[0], a.shape[1] / field.shape[1]), order=1)[
+            : a.shape[0], : a.shape[1]]
+    if rng.random() < 0.4:  # white specks that break strokes
+        specks = g.random(a.shape) < rng.uniform(0.002, 0.01)
+        ink[ndimage.binary_dilation(specks, iterations=rng.randint(1, 2))] *= 0.2
+    if rng.random() < 0.4:  # dust
+        dust = g.random(a.shape) < rng.uniform(0.00005, 0.0003)
+        ink[ndimage.binary_dilation(dust, iterations=rng.randint(1, 3))] = 255
+    return 255 - np.clip(ink, 0, 255)
+
+
 def pages(seed, out):
     rng = random.Random(seed)
     tk = verovio.toolkit()
@@ -160,7 +200,10 @@ def pages(seed, out):
             io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=svg, width=int(width / 96 * dpi), background="white")))
         ).convert("L")
         sx = img.width / vb_width
+        if rng.random() < 0.6:
+            words(img, staves, sx, rng)
         a = np.asarray(img.filter(ImageFilter.GaussianBlur(rng.uniform(0.5, 1.4))), np.float32)
+        a = scanned(a, rng, seed * 10 + p + 7)
         a = a + np.random.default_rng(seed * 10 + p).normal(0, rng.uniform(8, 28), a.shape)
         small = np.asarray(
             Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).resize(
