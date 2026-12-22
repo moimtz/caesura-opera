@@ -277,7 +277,7 @@ def changes(clean: np.ndarray, s, start: int) -> list[tuple[int, int, str]]:
     first, last = int(start + sp), min(clean.shape[1], int(s.right - sp))
     if last <= first:
         return []
-    peaks = first + np.flatnonzero((fill[first:last] >= 0.3)
+    peaks = first + np.flatnonzero((fill[first:last] >= 0.22)
                                    & (fill[first:last] == ndimage.maximum_filter1d(fill, int(3.5 * sp))[first:last]))
     found: list[tuple[float, int, int, str]] = []
     for x in peaks:
