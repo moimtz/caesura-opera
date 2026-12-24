@@ -221,6 +221,7 @@ def read(clean: np.ndarray, s, heads: list[Head], marks: list[Symbol]) -> Values
         for h in ch.heads:
             h.grace = False
     flags = [m for m in marks if m.kind.startswith("flag_")]
+    tremolos = [m for m in marks if m.kind.startswith("tremolo_")]
     for ch in chords:
         ch.x = int(round(np.median([h.x for h in ch.heads])))
         if ch.stem_x is None and ch.kind == "filled" and not ch.grace:
@@ -244,6 +245,13 @@ def read(clean: np.ndarray, s, heads: list[Head], marks: list[Symbol]) -> Values
         flag = [f for f in flags if -0.4 * sp <= f.cx - (ch.stem_x + x0) <= 1.6 * sp and abs(f.cy - tip_y) <= 2.5 * sp]
         if flag:
             ch.beams = max(int(min(flag, key=lambda f: abs(f.cy - tip_y)).kind[-1]), 0)
+        else:
+            # a tremolo's slashes across the stem are not beams: the note keeps its written value
+            top, bottom = sorted((min(ys) + y0 if ch.up else max(ys) + y0, tip_y))
+            slashes = [t for t in tremolos if abs(t.cx - (ch.stem_x + x0)) <= 0.8 * sp
+                       and top + 0.5 * sp <= t.cy <= bottom + 0.5 * sp]
+            if slashes:
+                ch.beams = max(0, ch.beams - max(int(t.kind[-1]) for t in slashes))
     _groups(chords, beam, sp)
 
     dots = [m for m in marks if m.kind == "dot"]

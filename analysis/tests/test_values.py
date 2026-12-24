@@ -63,6 +63,18 @@ def test_a_rest_and_a_grace_note():
     assert [(q.kind, q.value) for q in found.rests] == [("rest_quarter", 1)]
 
 
+def test_a_tremolo_slash_is_not_a_flag():
+    page, s = _staff()
+    heads = [_head(page, x, 250) for x in (150, 300)]
+    for x in (150, 300):
+        sx = _stem_up(page, x, 250)
+        mid = int(250 - 2.8 * SP)
+        page[mid:mid + int(0.4 * SP), sx - SP:sx + SP] = True  # a stroke across the stem
+    slash = Symbol("tremolo_1", (150 + int(0.55 * SP) - 12, 250 - int(2.8 * SP) - 6, 150 + int(0.55 * SP) + 12,
+                                 250 - int(2.8 * SP) + 10))
+    found = values.read(page, s, heads, [slash])
+    assert [c.value for c in found.chords] == [1, Fraction(1, 2)]  # the marked one keeps its quarter
+
 def _chord(x: int, beams: int = 0, dots: int = 0, tuplet: int = 0, grace: bool = False) -> values.Chord:
     return values.Chord([Head(x, 100, "filled", grace=grace)], x, beams=beams, dots=dots, tuplet=tuplet)
 
