@@ -93,6 +93,12 @@ def _vertical(dark: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return up, down
 
 
+def _room(c, y0: int, sp: float) -> float:
+    """How far from a stem's tip its beams can reach: to near its first head."""
+    ys = [h.y - y0 for h in c.heads]
+    return (min(ys) - c.tip if c.up else c.tip - max(ys)) - 0.9 * sp
+
+
 def _stem(up: np.ndarray, down: np.ndarray, x: int, y: int, sp: float) -> tuple[int, int, bool, int] | None:
     """The stem of a head at (x, y) of the region: (its x, the y of its tip, whether it goes up, its length)."""
     h, w = up.shape
@@ -123,30 +129,59 @@ def _stem(up: np.ndarray, down: np.ndarray, x: int, y: int, sp: float) -> tuple[
     return best
 
 
-def _strokes(dark: np.ndarray, stem_x: int, tip: int, going_up: bool, room: float, sp: float) -> int:
-    """How many thick strokes leave a stem at its tip (beams or the strokes of a flag), counted on the side that has
-    most, a little away from the stem; a block of beams run together counts as the beams it is thick enough for."""
+def _tip_runs(dark: np.ndarray, stem_x: int, tip: int, going_up: bool, room: float, sp: float,
+              offsets: tuple[float, ...] = (0.45, 0.65)) -> list[list[tuple[int, int]]]:
+    """The dark runs (start, end) of the columns a little away from a stem, from its tip toward the heads: one list for
+    each column, left side first."""
     h, w = dark.shape
     step = 1 if going_up else -1  # from the tip toward the heads
     a = tip - step * int(0.25 * sp)
     b = tip + step * int(min(room, 3.2 * sp))
     lo, hi = sorted((a, b))
     lo, hi = max(0, lo), min(h, hi + 1)
-    most = 0
+    out = []
     for side in (-1, 1):
-        counts = []
-        for off in (0.45, 0.65):
+        for off in offsets:
             c = int(stem_x + side * off * sp)
             if not 0 <= c < w:
+                out.append([])
                 continue
-            col = dark[lo:hi, c]
-            runs = np.diff(np.concatenate([[0], col.astype(np.int8), [0]]))
-            starts, ends = np.flatnonzero(runs == 1), np.flatnonzero(runs == -1)
-            # beams a scan has run together count by how many fit in their thickness (one is half a space, every 0.75)
-            counts.append(sum(max(1, round((e0 - s0 + 0.25 * sp) / (0.75 * sp))) for s0, e0 in zip(starts, ends)
-                              if 0.2 * sp <= e0 - s0 <= 2.6 * sp))
-        if counts:
-            most = max(most, min(counts))
+            runs = np.diff(np.concatenate([[0], dark[lo:hi, c].astype(np.int8), [0]]))
+            out.append(list(zip(np.flatnonzero(runs == 1), np.flatnonzero(runs == -1))))
+    return out
+
+
+def beam_unit(dark: np.ndarray, stems: list[tuple[int, int, bool, float]], sp: float) -> tuple[float, float]:
+    """The edition's beam, in pixels: how thick one beam is (the commonest stroke at the tips of stems) and how far one
+    beam is from the next (from the tips where two stand apart). Editions differ: half a space and three quarters is
+    a modern engraving, nine tenths and a whole space a dark old print. Few strokes: the modern measure."""
+    thick, pitch = [], []
+    for stem_x, tip, up, room in stems:
+        for runs in _tip_runs(dark, stem_x, tip, up, room, sp, (0.55,)):
+            runs = [(s0, e0) for s0, e0 in runs if 0.2 * sp <= e0 - s0 <= 3.0 * sp]
+            thick += [e0 - s0 for s0, e0 in runs if e0 - s0 <= 1.3 * sp]
+            pitch += [s1 - s0 for (s0, e0), (s1, _e1) in zip(runs, runs[1:]) if s1 - e0 <= 0.8 * sp]
+    if len(thick) < 8:
+        return 0.5 * sp, 0.75 * sp
+    one = float(np.median(sorted(thick)[len(thick) // 4:]))  # the thin quarter are stems and hairlines brushed
+    apart = float(np.median(pitch)) if len(pitch) >= 6 else one + 0.15 * sp
+    return one, max(apart, one + 0.05 * sp)
+
+
+def _strokes(dark: np.ndarray, stem_x: int, tip: int, going_up: bool, room: float, sp: float,
+             unit: tuple[float, float] | None = None) -> int:
+    """How many thick strokes leave a stem at its tip (beams or the strokes of a flag), counted on the side that has
+    most, a little away from the stem; a block of beams run together counts as the beams it is thick enough for, by
+    the edition's beam (`beam_unit`)."""
+    one, apart = unit or (0.5 * sp, 0.75 * sp)
+    columns = _tip_runs(dark, stem_x, tip, going_up, room, sp)
+    longest = one + 3.3 * apart
+    most = 0
+    for side in (0, 2):
+        # beams a scan has run together count by how many fit in their thickness: one, then one more every `apart`
+        counts = [sum(max(1, round((e0 - s0 - one) / apart) + 1) for s0, e0 in runs if 0.2 * sp <= e0 - s0 <= longest)
+                  for runs in columns[side:side + 2]]
+        most = max(most, min(counts))
     return min(most, 4)
 
 
@@ -220,8 +255,10 @@ def read(clean: np.ndarray, s, heads: list[Head], marks: list[Symbol]) -> Values
             chords.remove(ch)
         for h in ch.heads:
             h.grace = False
+    unit = None  # the edition's beam, measured on this staff once its stems are known
     flags = [m for m in marks if m.kind.startswith("flag_")]
     tremolos = [m for m in marks if m.kind.startswith("tremolo_")]
+    beam_marks = [m for m in marks if m.kind.startswith("beam_")]
     for ch in chords:
         ch.x = int(round(np.median([h.x for h in ch.heads])))
         if ch.stem_x is None and ch.kind == "filled" and not ch.grace:
@@ -240,10 +277,16 @@ def read(clean: np.ndarray, s, heads: list[Head], marks: list[Symbol]) -> Values
             continue
         ys = [h.y - y0 for h in ch.heads]
         room = (min(ys) - ch.tip if ch.up else ch.tip - max(ys)) - 0.9 * sp
-        ch.beams = _strokes(region, ch.stem_x, ch.tip, ch.up, room, sp)
+        if unit is None:
+            unit = beam_unit(region, [(c.stem_x, c.tip, c.up, _room(c, y0, sp)) for c in chords if c.stem_x is not None], sp)
+        ch.beams = _strokes(region, ch.stem_x, ch.tip, ch.up, room, sp, unit)
         tip_y = ch.tip + y0
         flag = [f for f in flags if -0.4 * sp <= f.cx - (ch.stem_x + x0) <= 1.6 * sp and abs(f.cy - tip_y) <= 2.5 * sp]
-        if flag:
+        # the network's count of the beams at this tip (a model of 26 classes), unless a surer flag stands there
+        beamed = [b for b in beam_marks if abs(b.cx - (ch.stem_x + x0)) <= 0.8 * sp and abs(b.cy - tip_y) <= 1.2 * sp]
+        if beamed and (not flag or max(b.score for b in beamed) >= max(f.score for f in flag)):
+            ch.beams = int(max(beamed, key=lambda b: b.score).kind[-1])
+        elif flag:
             ch.beams = max(int(min(flag, key=lambda f: abs(f.cy - tip_y)).kind[-1]), 0)
         else:
             # a tremolo's slashes across the stem are not beams: the note keeps its written value

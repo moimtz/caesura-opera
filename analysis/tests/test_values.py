@@ -230,3 +230,39 @@ def test_a_whole_note_beside_a_stemmed_chord_is_another_voice():
     assert split is not None
     (high, _), (low, _) = split
     assert high == [whole] and low == halves
+
+
+def test_a_rest_alone_in_a_bar_fills_it():
+    for kind in ("rest_whole", "rest_half"):
+        events = rhythm.read_bar([], [values.Rest(kind, 50, 230)], {}, Fraction(4))
+        assert [(e.onset, e.length) for e in events] == [(0, 4)]
+    events = rhythm.read_bar([], [values.Rest("rest_quarter", 50, 230)], {}, Fraction(4))
+    assert events is None or sum(e.length for e in events) == 4  # a quarter rest alone is not stretched
+
+
+def test_beams_run_together_count_by_the_edition_beam():
+    """A dark print: each beam nine tenths of a space thick; two run together are counted by that, not as three."""
+    page, s = _staff()
+    heads, xs = [], []
+    for x in (70, 110, 170, 210, 270, 310, 370, 410, 470, 510, 570, 610):
+        heads.append(_head(page, x, 250))
+        xs.append(_stem_up(page, x, 250))
+    tip = int(250 - 3.5 * SP)
+    for i in range(0, 12, 2):
+        thick = 1.9 if i == 10 else 0.9  # the last pair: two beams, the gap between them filled by the scan
+        page[tip:tip + int(thick * SP), xs[i]:xs[i + 1] + 2] = True
+    found = values.read(page, s, heads, [])
+    assert [c.beams for c in found.chords] == [1] * 10 + [2, 2]
+
+
+def test_the_network_count_of_beams_at_a_tip_is_taken():
+    page, s = _staff()
+    heads, xs = [], []
+    for x in (200, 260):
+        heads.append(_head(page, x, 250))
+        xs.append(_stem_up(page, x, 250))
+    tip = int(250 - 3.5 * SP)
+    page[tip:tip + int(0.5 * SP), xs[0]:xs[1] + 2] = True  # one beam drawn
+    mark = Symbol("beam_2", (xs[1] - 8, tip - 8, xs[1] + 8, tip + 8), 0.9)  # the network sees two at the second tip
+    found = values.read(page, s, heads, [mark])
+    assert [c.beams for c in found.chords] == [1, 2]

@@ -231,7 +231,9 @@ def read_bar(chords: list[written.Chord], rests: list[written.Rest], notes_of: d
                 events.append(Event(at, Fraction(0), notes, x=e.x, voice=voice, value=_plain(e), grace=True))
                 continue
             events.append(Event(at, e.value, notes, x=e.x, voice=voice, value=_plain(e), dots=e.dots, tuplet=e.tuplet))
-        elif e.kind == "rest_whole" and len(timed) == 1:  # a whole rest alone fills the bar, whatever the metre
+        elif e.kind in ("rest_whole", "rest_half") and len(timed) == 1:
+            # a whole rest alone fills the bar, whatever the metre; a half rest alone in a longer bar is one too, read
+            # by its look (the two differ only by the line they hang from or sit on)
             events.append(Event(at, room, x=e.x, voice=voice))
         else:
             events.append(Event(at, e.value, x=e.x, voice=voice, value=_plain(e), dots=e.dots, tuplet=e.tuplet))

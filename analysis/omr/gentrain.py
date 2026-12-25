@@ -33,7 +33,7 @@ FONTS = ["Leipzig", "Bravura", "Gootville", "Leland"]
 # what the network finds, by channel; the SMuFL glyphs that are each of them
 CLASSES = ["filled", "half", "whole", "sharp", "flat", "natural", "breve", "grace", "rest_whole", "rest_half",
            "rest_quarter", "rest_8th", "rest_16th", "rest_32nd", "dot", "flag_1", "flag_2", "flag_3", "tremolo_1",
-           "tremolo_2", "tremolo_3", "tuplet_3"]
+           "tremolo_2", "tremolo_3", "tuplet_3", "beam_1", "beam_2", "beam_3", "beam_4"]
 GLYPHS = {"E0A4": "filled", "E0A3": "half", "E0A2": "whole", "E0A0": "breve", "E0A1": "breve", "E262": "sharp",
           "E260": "flat", "E261": "natural", "E4E3": "rest_whole", "E4E4": "rest_half", "E4E5": "rest_quarter",
           "E4E6": "rest_8th", "E4E7": "rest_16th", "E4E8": "rest_32nd", "E240": "flag_1", "E241": "flag_1",
@@ -76,6 +76,40 @@ def with_tremolos(mei: str, rng: random.Random, share: float) -> str:
     return ET.tostring(root, encoding="unicode")
 
 
+def beams_of(staff, tx: float, ty: float, index: int) -> list:
+    """The beams at the tip of each beamed stem of a staff, as marks at the tip (x, y, "beam_<n>", staff, 1.0): the
+    beam polygons that cross the stem near its tip."""
+    polygons = []
+    for g in staff.iter(f"{SVG}g"):
+        if g.get("class") == "beam":
+            for q in g.findall(f"{SVG}polygon"):
+                pts = nums(q.get("points").replace(",", " "))
+                xs, ys = pts[0::2], pts[1::2]
+                polygons.append((min(xs), max(xs), min(ys), max(ys)))
+    if not polygons:
+        return []
+    out = []
+    for g in staff.iter(f"{SVG}g"):
+        if g.get("class") != "beam":
+            continue
+        for stem in g.iter(f"{SVG}g"):
+            if stem.get("class") != "stem" or stem.find(f"{SVG}path") is None:
+                continue
+            path = stem.find(f"{SVG}path")
+            x, y0, _x, y1 = nums(path.get("d").replace("M", " ").replace("L", " "))[:4]
+            width = float(path.get("stroke-width") or 18)
+            crossing = [b for b in polygons if b[0] - width <= x <= b[1] + width]
+            if not crossing:
+                continue
+            middle = sum((b[2] + b[3]) / 2 for b in crossing) / len(crossing)
+            tip = y0 if abs(y0 - middle) < abs(y1 - middle) else y1
+            near = [b for b in crossing if min(abs(b[2] - tip), abs(b[3] - tip)) <= 3 * (b[3] - b[2]) * 4]
+            n = min(4, len(near))
+            if n:
+                out.append([x + tx, tip + ty, f"beam_{n}", index, 1.0])
+    return out
+
+
 def marks_of(svg: str, font: str) -> tuple[list, list, float, float, list]:
     """Staves (top, bottom) and marks (x, y, class, staff) in svg units, the viewBox width, the page width in px at 96
     dpi."""
@@ -113,6 +147,7 @@ def marks_of(svg: str, font: str) -> tuple[list, list, float, float, list]:
                 scale = nums(t[t.index("scale"):])[0] if "scale" in t else 1.0
                 cx, cy = box.get(code, (0.0, 0.0))
                 marks.append([x + tx + cx * scale, y + ty - cy * scale, kind, index, scale])
+        marks += beams_of(st, tx, ty, index)
     # a black head smaller than the page's usual one is a grace note
     usual = np.median([m[4] for m in marks if m[2] == "filled"]) if any(m[2] == "filled" for m in marks) else 1.0
     for m in marks:

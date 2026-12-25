@@ -141,7 +141,9 @@ def compare(pages: list[dict], truth: dict, tally: dict) -> None:
             if key not in regular or br is None:
                 continue
             tally["bars compared"] += 1
-            got = {(Fraction(ev["onset"]), Fraction(ev["length"]), not ev["heads"]) for ev in br["events"] if ev["read"]}
+            # grace notes are left out on both sides (they take no time)
+            got = {(Fraction(ev["onset"]), Fraction(ev["length"]), not ev["heads"]) for ev in br["events"]
+                   if ev["read"] and Fraction(ev["length"])}
             made_up = any(not ev["read"] for ev in br["events"])
             tally["bar right"] += got == want and not made_up
             notes = {w for w in want if not w[2]}
@@ -149,7 +151,7 @@ def compare(pages: list[dict], truth: dict, tally: dict) -> None:
                 tally["bars with notes"] += 1
                 tally["bar notes right"] += notes == {(o, n, r) for o, n, r in
                                                       ((Fraction(ev["onset"]), Fraction(ev["length"]), False)
-                                                       for ev in br["events"] if ev["heads"])}
+                                                       for ev in br["events"] if ev["heads"] and Fraction(ev["length"]))}
         for s in mine["staves"]:
             for br in s["bars"]:
                 tally["bars read"] += 1

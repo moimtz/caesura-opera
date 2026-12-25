@@ -68,7 +68,17 @@ if __name__ == "__main__":
     rng = np.random.default_rng(1)
     torch.manual_seed(1)
     net = Net(out)
-    net.load_state_dict(torch.load(sys.argv[5], map_location="cpu"))
+    with torch.no_grad():
+        net.out.bias.fill_(-4.6)  # a class the start model lacks begins near 1 %, as in trainnet
+    # the start model's weights; when it knows fewer classes (the first ones here), its maps go to those
+    state = torch.load(sys.argv[5], map_location="cpu")
+    own = net.state_dict()
+    net.load_state_dict({k: v for k, v in state.items() if k in own and own[k].shape == v.shape}, strict=False)
+    with torch.no_grad():
+        n = state["out.bias"].shape[0]
+        if n < out:
+            net.out.weight[:n] = state["out.weight"]
+            net.out.bias[:n] = state["out.bias"]
     net.to(device)
     torch.backends.cudnn.benchmark = True
     batches = queue.Queue(maxsize=4)

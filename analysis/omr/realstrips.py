@@ -15,7 +15,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 CLASSES = ["filled", "half", "whole", "sharp", "flat", "natural", "breve", "grace", "rest_whole", "rest_half",
            "rest_quarter", "rest_8th", "rest_16th", "rest_32nd", "dot", "flag_1", "flag_2", "flag_3", "tremolo_1",
-           "tremolo_2", "tremolo_3", "tuplet_3"]  # as gentrain.CLASSES
+           "tremolo_2", "tremolo_3", "tuplet_3", "beam_1", "beam_2", "beam_3", "beam_4"]  # as gentrain.CLASSES
 
 DPI = 300
 # pages in each score, and the first pages of its runs of five that the rhythm is measured on
@@ -71,13 +71,16 @@ def one_run(job):
                     if not evs or not rhythm.sums(evs, room) or any(e.borrowed for e in evs) or all(e.rest for e in evs):
                         continue
                     chords = [c for c in s.values.chords if x0 <= c.x < x1]
-                    rests = [q for q in s.values.rests if x0 <= q.x < x1]
-                    pts = [(h.x, h.y, "grace" if h.grace else h.kind) for c in chords for h in c.heads]
-                    pts += [(q.x, q.y, q.kind) for q in rests]
-                    marks = [m for m in s.marks if x0 <= m.cx < x1]
                     size = {}
                     for c in s.values.chords:
                         size[c.group] = size.get(c.group, 0) + 1
+                    rests = [q for q in s.values.rests if x0 <= q.x < x1]
+                    pts = [(h.x, h.y, "grace" if h.grace else h.kind) for c in chords for h in c.heads]
+                    pts += [(q.x, q.y, q.kind) for q in rests]
+                    # the beams at the tip of each beamed stem, as the reading counted them
+                    pts += [(c.stem_x, c.tip, f"beam_{min(c.beams, 4)}") for c in chords
+                            if c.stem_x is not None and c.beams and c.group >= 0 and size[c.group] > 1]
+                    marks = [m for m in s.marks if x0 <= m.cx < x1]
                     dotted = [(h.x, h.y) for c in chords if c.dots for h in c.heads] + [(q.x, q.y) for q in rests if q.dots]
                     for m in marks:
                         near_stem = [c for c in chords if c.stem_x is not None and abs(m.cx - c.stem_x) <= 1.6 * sp]

@@ -513,7 +513,8 @@ def build(pdf: str, page: int, dpi: int = 300, words: list[Word] | None = None, 
             clefs = [q.box for q in s.symbols if q.kind == "clef"]
             s.marks = [m for m in s.marks if not any(x0 - 0.2 * s.spacing <= m.cx <= x1 + 0.2 * s.spacing
                                                      for x0, _t, x1, _b in clefs)]
-            if s.marks:  # the network knows rests, dots and flags: the written values can be read
+            if s.marks or (s.noteheads and headnet.reads_rhythm()):  # the network knows rests, dots and flags: the
+                # written values can be read, also on a staff of beamed and held notes only, where it found none
                 s.values = values.read(clean, s, s.noteheads, s.marks)
             said = _says(clean, s) if words is None else None  # words where no music was read: "Col Celli"
             if said:

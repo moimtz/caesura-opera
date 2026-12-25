@@ -36,6 +36,9 @@ HEADS = ((0, "filled", False), (1, "half", False), (2, "whole", False), (6, "who
 RHYTHM = ("rest_whole", "rest_half", "rest_quarter", "rest_8th", "rest_16th", "rest_32nd", "dot", "flag_1", "flag_2",
           "flag_3", "tremolo_1", "tremolo_2", "tremolo_3", "tuplet_3")
 FIRST_RHYTHM = 8  # the map of the first of them
+# a model of 26 classes also knows how many beams leave each beamed stem, at its tip
+BEAMS = ("beam_1", "beam_2", "beam_3", "beam_4")
+FIRST_BEAM = FIRST_RHYTHM + len(RHYTHM)
 MARK_SURE = 0.35  # least likelihood of a peak to be a mark for the rhythm (measured on held-out pages)
 # dots and flags are small and faint on real scans: taken from a lower likelihood (measured on hand-checked pages)
 SURE_OF = {"dot": 0.25, "flag_1": 0.25, "flag_2": 0.25, "flag_3": 0.25}
@@ -62,6 +65,12 @@ def _session():
 
 def available() -> bool:
     return _session() is not None
+
+
+def reads_rhythm() -> bool:
+    """Whether the network also finds rests, dots, flags, tremolos and triplets (the marks for the rhythm)."""
+    session = _session()
+    return session is not None and session.get_outputs()[0].shape[1] >= FIRST_RHYTHM + len(RHYTHM)
 
 
 def reads_accidentals() -> bool:
@@ -121,6 +130,12 @@ def read(dark: np.ndarray, s, start: int, barlines=()) -> tuple[list[Head], list
             if px >= start - 0.5 * sp and value >= SURE_OF.get(RHYTHM[channel], MARK_SURE):
                 r = 0.5 * sp
                 rhythm.append(Symbol(RHYTHM[channel], (int(px - r), int(py - r), int(px + r), int(py + r)), value))
+    if maps.shape[0] >= FIRST_BEAM + len(BEAMS):
+        for y, x, channel, value in _peaks(maps[FIRST_BEAM:FIRST_BEAM + len(BEAMS)], MARK_SURE):
+            px, py = s.left + x / k, top + y / k
+            if px >= start - 0.5 * sp:
+                r = 0.5 * sp
+                rhythm.append(Symbol(BEAMS[channel], (int(px - r), int(py - r), int(px + r), int(py + r)), value))
     return sorted(heads, key=lambda q: (q.x, q.y)), marks, sorted(rhythm, key=lambda q: q.cx)
 
 
