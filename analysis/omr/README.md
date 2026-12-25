@@ -10,8 +10,8 @@ heads as before. `CAESURA_HEADNET_MODEL` names another model file, to compare tw
 
 ## What it was trained on
 
-Only random scores written for the purpose (`varkern.py`, and `rhythmkern.py` for hard rhythms, with breves and
-staccato dots): no published music, so the weights carry no one's work. Each score is engraved by
+First on random scores written for the purpose (`varkern.py`, and `rhythmkern.py` for hard rhythms, with breves and
+staccato dots), not published music. Each score is engraved by
 [Verovio](https://www.verovio.org) in one of four SIL Open Font License music fonts (Leipzig, Bravura, Gootville,
 Leland), with tremolos added to some notes, then blurred, given noise, thinned or thickened and made black and white,
 like a scan. The centre of each symbol is the centre of its glyph's box in the font.
@@ -19,6 +19,14 @@ like a scan. The centre of each symbol is the centre of its glyph's box in the f
 `gentrain.py` can also wear the pages like old scans (uneven ink, white specks, dust) and write stray words near and over
 the staves. A network trained that way was better on worn generated pages but not on real ones, so the model in the
 reader is still the one trained without them.
+
+Then it was trained further on real pages, half and half with those strips: bars of four public-domain opera scores
+(old engraved editions: Don Giovanni, Le nozze di Figaro, Rigoletto, Gianni Schicchi), labelled by the reader itself and
+only where it is sure, that is in bars whose reading adds up to their metre and was not copied from another staff
+(`realstrips.py`). Their sharps, flats and naturals are not checked by that sum, so those maps learn nothing from these
+strips, and neither do the rows of the staves above and below. The pages the rhythm is measured on are left out, and so
+are the operas kept for the held-out test. On real pages this gave more bars that add up (56.5 % to 61.9 % on the
+measured pages of those operas, 62.1 % to 64.0 % on seven operas it never saw) and a little less on generated pages.
 
 ## Making it again
 
@@ -41,6 +49,14 @@ python trainnet.py strips heads 75 old.pt  # minutes; optionally from an older m
 python export.py heads.pt ../caesura_analysis/score/models/heads.onnx
 python gentrain.py held 9000 20            # pages it has not seen
 python valnet.py held ../caesura_analysis/score/models/heads.onnx     # found, false and how far off, by kind
+```
+
+And on real pages, labelled by the reader with the model above (from `analysis/`, with the reader's environment for
+the first command and the training one for the second):
+
+```
+python omr/realstrips.py <scores folder> real          # bars that add up, as strips with their symbols
+python omr/trainreal.py strips real heads2 40 heads.pt  # half synthetic, half real; minutes; from the model above
 ```
 
 Windows of the strips are drawn balanced: most are placed on a symbol of a kind chosen at random, so that rare kinds
